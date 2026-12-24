@@ -416,6 +416,7 @@ namespace stream {
     std::atomic<int> protection;
     std::mutex live_mutex;
     session::live_t live;
+    bool wants_hdr;
   };
 
   /**
@@ -2019,6 +2020,7 @@ namespace stream {
 
       session->config = config;
       session->protection = config::stream.fec_percentage;
+      session->wants_hdr = launch_session.enable_hdr;
       session->live = {config.monitor.width, config.monitor.height, config.monitor.framerate, config.configuredKilobits, config::stream.fec_percentage};
 
       session->control.connect_data = launch_session.control_connect_data;
@@ -2107,6 +2109,16 @@ namespace stream {
                       << wanted.width << 'x' << wanted.height << '@' << wanted.fps << ' ' << wanted.kilobits << " Kbps, "sv << wanted.protection << "% protection"sv;
       if (before.width != wanted.width || before.height != wanted.height || before.fps != wanted.fps || before.kilobits != wanted.kilobits || before.protection != wanted.protection) {
         session.mail->event<video::config_t>(mail::reconfigure)->raise(config);
+        if (config::video.dd.configuration_option != config::video_t::dd_t::config_option_e::disabled && (before.width != wanted.width || before.height != wanted.height || before.fps != wanted.fps)) {
+          // On Windows the display itself takes the client's size and speed. Capture starts again by itself when it does.
+          rtsp_stream::launch_session_t wish {};
+          wish.width = wanted.width;
+          wish.height = wanted.height;
+          wish.fps = wanted.fps;
+          wish.enable_sops = true;
+          wish.enable_hdr = session.wants_hdr;
+          display_device::configure_display(config::video, wish);
+        }
       }
     }
 
