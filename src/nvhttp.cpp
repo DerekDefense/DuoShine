@@ -31,6 +31,7 @@
 #include "nvhttp.h"
 #include "platform/common.h"
 #include "process.h"
+#include "pyrowave_encode.h"
 #include "rtsp.h"
 #include "system_tray.h"
 #include "utility.h"
@@ -759,6 +760,9 @@ namespace nvhttp {
       if (video::last_encoder_probe_supported_yuv444_for_codec[2]) {
         codec_mode_flags |= SCM_AV1_HIGH10_444;
       }
+    }
+    if (pyrowave::available()) {
+      codec_mode_flags |= 0x78000000;  // PyroWave in 8 and 10 bits, 4:2:0 and 4:4:4, as reserved by moonlight-common-c
     }
     tree.put("root.ServerCodecModeSupport", codec_mode_flags);
     tree.put("root.DuoShine", duoshine::PROTOCOL);

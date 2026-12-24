@@ -712,6 +712,8 @@ namespace platf {
             img_height = fb->height;
             img_offset_x = crtc->x;
             img_offset_y = crtc->y;
+            picture_x = img_offset_x;  // duoshine
+            picture_y = img_offset_y;
 
             this->env_width = ::platf::kms::env_width;
             this->env_height = ::platf::kms::env_height;

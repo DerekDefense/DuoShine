@@ -541,6 +541,10 @@ namespace platf {
     int env_height {0};
     int env_logical_width {0};
     int env_logical_height {0};
+
+    // duoshine: where this display is in the captured picture
+    int picture_x {0};
+    int picture_y {0};
     int width {0};
     int height {0};
     int logical_width {0};

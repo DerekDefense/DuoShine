@@ -29,6 +29,7 @@ extern "C" {
 #include "logging.h"
 #include "nvenc/nvenc_base.h"
 #include "platform/common.h"
+#include "pyrowave_encode.h"
 #include "sync.h"
 #include "video.h"
 
@@ -1618,6 +1619,17 @@ namespace video {
       return encode_avcodec(frame_nr, *avcodec_session, packets, channel_data, frame_timestamp);
     } else if (auto nvenc_session = dynamic_cast<nvenc_encode_session_t *>(&session)) {
       return encode_nvenc(frame_nr, *nvenc_session, packets, channel_data, frame_timestamp);
+    } else if (auto pyrowave_session = dynamic_cast<pyrowave::session_t *>(&session)) {
+      std::vector<uint8_t> frame;
+      if (!pyrowave_session->encode(frame)) {
+        return -1;
+      }
+      auto packet = std::make_unique<packet_raw_generic>(std::move(frame), frame_nr, true);
+      packet->channel_data = channel_data;
+      packet->frame_timestamp = frame_timestamp;
+      session.last_sent = frame_nr;
+      packets->raise(std::move(packet));
+      return 0;
     }
 
     return -1;
@@ -2022,6 +2034,8 @@ namespace video {
     } else if (dynamic_cast<platf::nvenc_encode_device_t *>(encode_device.get())) {
       auto nvenc_encode_device = boost::dynamic_pointer_cast<platf::nvenc_encode_device_t>(std::move(encode_device));
       return make_nvenc_encode_session(config, std::move(nvenc_encode_device));
+    } else if (dynamic_cast<pyrowave::device_t *>(encode_device.get())) {
+      return pyrowave::make_session(*disp, config, encode_device->colorspace);
     }
 
     return nullptr;
@@ -2073,7 +2087,7 @@ namespace video {
     auto idr_events = mail->event<bool>(mail::idr);
     auto invalidate_ref_frames_events = mail->event<std::pair<int64_t, int64_t>>(mail::invalidate_ref_frames);
     auto reconfigure_event = mail->event<config_t>(mail::reconfigure);
-    duoshine::encoding_started(channel_data, {config, std::string {encoder.name} + " " + std::string {encoder.codec_from_config(config).name}, disp->width, disp->height, bit_depth, is_hdr});
+    duoshine::encoding_started(channel_data, {config, config.videoFormat == pyrowave::VIDEO_FORMAT ? "pyrowave"s : std::string {encoder.name} + " " + std::string {encoder.codec_from_config(config).name}, disp->width, disp->height, bit_depth, is_hdr});
 
     if (last_img) {
       if (session->convert(*last_img)) {
@@ -2201,6 +2215,12 @@ namespace video {
     std::unique_ptr<platf::encode_device_t> result;
 
     auto colorspace = colorspace_from_client_config(config, disp.is_hdr());
+
+    if (config.videoFormat == pyrowave::VIDEO_FORMAT) {
+      result = std::make_unique<pyrowave::device_t>();
+      result->colorspace = colorspace;
+      return result;
+    }
 
     platf::pix_fmt_e pix_fmt;
     if (config.chromaSamplingType == 1) {

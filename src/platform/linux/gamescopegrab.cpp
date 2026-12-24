@@ -239,14 +239,14 @@ namespace gamescope {
       if (!layout) {
         return;
       }
-      crop_x = (width - layout->game_width) / 2;
-      crop_y = (height - layout->game_height) / 2;
+      picture_x = (width - layout->game_width) / 2;
+      picture_y = (height - layout->game_height) / 2;
       picture_width = width;
       picture_height = height;
       width = env_width = logical_width = env_logical_width = layout->game_width;
       height = env_height = logical_height = env_logical_height = layout->game_height;
       BOOST_LOG(info) << "[gamescope] Output "sv << output_width << 'x' << output_height << ", offered at "sv << picture_width << 'x' << picture_height
-                      << ", the game is "sv << width << 'x' << height << " at "sv << crop_x << ',' << crop_y
+                      << ", the game is "sv << width << 'x' << height << " at "sv << picture_x << ',' << picture_y
                       << (width < wanted_width ? ". The PC's own screen is smaller than the client's, so the game arrives smaller too"sv : ""sv);
     }
 

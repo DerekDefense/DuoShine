@@ -1,0 +1,1 @@
+The header of [PyroWave](https://github.com/Themaister/pyrowave) at `a32b05e03d70826b19d4d11ff74fe166ed74371b`, MIT licence. DuoShine loads the library itself at run time; `scripts/duoshine/build_pyrowave.sh` builds it.

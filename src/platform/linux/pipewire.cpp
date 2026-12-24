@@ -903,13 +903,13 @@ namespace pipewire {
     std::unique_ptr<platf::avcodec_encode_device_t> make_avcodec_encode_device(platf::pix_fmt_e pix_fmt) override {
 #ifdef SUNSHINE_BUILD_VAAPI
       if (mem_type == platf::mem_type_e::vaapi) {
-        return va::make_avcodec_encode_device(width, height, crop_x, crop_y, n_dmabuf_infos > 0);
+        return va::make_avcodec_encode_device(width, height, picture_x, picture_y, n_dmabuf_infos > 0);
       }
 #endif
 
 #ifdef SUNSHINE_BUILD_VULKAN
       if (mem_type == platf::mem_type_e::vulkan && n_dmabuf_infos > 0) {
-        return vk::make_avcodec_encode_device_vram(width, height, crop_x, crop_y);
+        return vk::make_avcodec_encode_device_vram(width, height, picture_x, picture_y);
       }
 #endif
 
@@ -917,7 +917,7 @@ namespace pipewire {
       if (mem_type == platf::mem_type_e::cuda) {
         if (display_is_nvidia && n_dmabuf_infos > 0) {
           // Display GPU is NVIDIA - can use DMA-BUF directly
-          return cuda::make_avcodec_gl_encode_device(width, height, crop_x, crop_y);
+          return cuda::make_avcodec_gl_encode_device(width, height, picture_x, picture_y);
         } else {
           // Hybrid system (Intel display + NVIDIA encode) - use memory buffer path
           // DMA-BUFs from Intel GPU cannot be imported into CUDA
@@ -1123,9 +1123,7 @@ namespace pipewire {
     bool display_is_nvidia = false;  // Track if display GPU is NVIDIA
     uint32_t framerate;
 
-    // duoshine: where the game is in a larger picture, and how large that is when it isn't all of it
-    int crop_x = 0;
-    int crop_y = 0;
+    // duoshine: how large the picture is when the game is only a part of it
     int picture_width = 0;
     int picture_height = 0;
 
