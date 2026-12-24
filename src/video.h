@@ -208,6 +208,8 @@ namespace video {
   };
 
   struct encode_session_t {
+    int64_t last_sent = 0;  // duoshine: the number of the newest frame that left the encoder
+
     virtual ~encode_session_t() = default;
 
     virtual int convert(platf::img_t &img) = 0;

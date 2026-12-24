@@ -1585,6 +1585,7 @@ namespace video {
 
       packet->replacements = &session.replacements;
       packet->channel_data = channel_data;
+      session.last_sent = packet->frame_index();
       packets->raise(std::move(packet));
     }
 
@@ -1606,6 +1607,7 @@ namespace video {
     packet->channel_data = channel_data;
     packet->after_ref_frame_invalidation = encoded_frame.after_ref_frame_invalidation;
     packet->frame_timestamp = frame_timestamp;
+    session.last_sent = packet->frame_index();
     packets->raise(std::move(packet));
 
     return 0;
@@ -2097,6 +2099,10 @@ namespace video {
       // If we have to reinit before we have received any captured frames, we will encode
       // the blank dummy frame just to let Moonlight know that we're alive.
       if (shutdown_event->peek() || !images->running() || (reinit_event.peek() && frame_nr > 1) || reconfigure_event->peek()) {
+        // Frames still inside a slow encoder are gone with it. The next one takes their numbers, so nobody counts them as lost.
+        if (reconfigure_event->peek() && session->last_sent > 0) {
+          frame_nr = (int) session->last_sent + 1;
+        }
         break;
       }
 
