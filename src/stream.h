@@ -26,6 +26,7 @@ namespace stream {
     audio::config_t audio;
     video::config_t monitor;
 
+    int configuredKilobits;  // duoshine: the client's own number, before anything is taken off
     int packetsize;
     int minRequiredFecPackets;
     int mlFeatureFlags;
@@ -51,5 +52,18 @@ namespace stream {
     void stop(session_t &session);
     void join(session_t &session);
     state_e state(session_t &session);
+
+    // duoshine: the parts of a running stream that can change
+    struct live_t {
+      int width;
+      int height;
+      int fps;
+      int kilobits;  // everything sent, error correction and sound included
+      int protection;  // percent
+    };
+
+    live_t live(session_t &session);
+    void change(session_t &session, const live_t &wanted);
+    bool goes_to(session_t &session, const boost::asio::ip::address &address);
   }  // namespace session
 }  // namespace stream

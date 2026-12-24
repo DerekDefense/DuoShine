@@ -1,0 +1,58 @@
+/**
+ * @file src/duoshine.h
+ * @brief What DuoShine adds to Sunshine: changing a running stream, and telling the truth about it.
+ *
+ * Kept apart from Sunshine's own files as far as possible so that its updates merge easily. The hooks in them
+ * are small and carry the word "duoshine".
+ */
+#pragma once
+
+// standard includes
+#include <memory>
+#include <optional>
+#include <string>
+
+// lib includes
+#include <boost/asio/ip/address.hpp>
+
+// local includes
+#include "video.h"
+
+namespace stream {
+  struct session_t;
+}
+
+namespace duoshine {
+  /// Goes up when the messages below change.
+  constexpr auto PROTOCOL = 1;
+
+  /// What the encoder is really doing, as told by the thread that runs it.
+  struct encoding_t {
+    video::config_t config;
+    std::string encoder;
+    int source_width;
+    int source_height;
+    int bits;
+    bool hdr;
+  };
+
+  /// Called by the encoding thread each time an encoder has been made for `channel`.
+  void encoding_started(const void *channel, encoding_t encoding);
+
+  /// Called when a session is over.
+  void encoding_ended(const void *channel);
+
+  /**
+   * @brief The share of a client's bitrate left for the picture, after error correction, sound and overhead.
+   * The same sum Sunshine does when a stream starts.
+   */
+  int picture_kilobits(int configured, int protection, int audio_channels, bool high_quality_audio);
+
+  /**
+   * @brief Answers GET and POST /duoshine/stream.
+   * @param address Where the request came from. Only the stream going there is looked at or changed.
+   * @param body JSON with what to change, or empty to only ask.
+   * @return JSON: what is true now, and what was refused with the reason.
+   */
+  std::string stream_request(const boost::asio::ip::address &address, const std::string &body);
+}  // namespace duoshine

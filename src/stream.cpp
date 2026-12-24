@@ -22,6 +22,7 @@ extern "C" {
 // local includes
 #include "config.h"
 #include "display_device.h"
+#include "duoshine.h"
 #include "globals.h"
 #include "input.h"
 #include "logging.h"
@@ -410,6 +411,11 @@ namespace stream {
     safe::signal_t controlEnd;
 
     std::atomic<session::state_e> state;
+
+    // duoshine: what the client can change while playing
+    std::atomic<int> protection;
+    std::mutex live_mutex;
+    session::live_t live;
   };
 
   /**
@@ -1343,7 +1349,7 @@ namespace stream {
         frame_header.frame_processing_latency = 0;
       }
 
-      auto fecPercentage = config::stream.fec_percentage;
+      auto fecPercentage = session->protection.load(std::memory_order_relaxed);  // duoshine: each stream has its own
 
       // Insert space for packet headers
       auto blocksize = session->config.packetsize + MAX_RTP_HEADER_SIZE;
@@ -1871,6 +1877,7 @@ namespace stream {
 
     BOOST_LOG(debug) << "Start capturing Video"sv;
     video::capture(session->mail, session->config.monitor, session);
+    duoshine::encoding_ended(session);
   }
 
   void audioThread(session_t *session) {
@@ -2011,6 +2018,8 @@ namespace stream {
       session->launch_session_id = launch_session.id;
 
       session->config = config;
+      session->protection = config::stream.fec_percentage;
+      session->live = {config.monitor.width, config.monitor.height, config.monitor.framerate, config.configuredKilobits, config::stream.fec_percentage};
 
       session->control.connect_data = launch_session.control_connect_data;
       session->control.feedback_queue = mail->queue<platf::gamepad_feedback_msg_t>(mail::gamepad_feedback);
@@ -2072,6 +2081,37 @@ namespace stream {
       session->mail = std::move(mail);
 
       return session;
+    }
+
+    // duoshine
+    live_t live(session_t &session) {
+      std::lock_guard lock {session.live_mutex};
+      return session.live;
+    }
+
+    void change(session_t &session, const live_t &wanted) {
+      std::lock_guard lock {session.live_mutex};
+      auto before = session.live;
+      session.live = wanted;
+      session.protection = wanted.protection;
+
+      auto config = session.config.monitor;
+      config.width = wanted.width;
+      config.height = wanted.height;
+      if (wanted.fps != config.framerate) {
+        config.framerateX100 = 0;
+      }
+      config.framerate = wanted.fps;
+      config.bitrate = duoshine::picture_kilobits(wanted.kilobits, wanted.protection, session.config.audio.channels, session.config.audio.flags[audio::config_t::HIGH_QUALITY]);
+      BOOST_LOG(info) << "DuoShine: "sv << before.width << 'x' << before.height << '@' << before.fps << ' ' << before.kilobits << " Kbps becomes "sv
+                      << wanted.width << 'x' << wanted.height << '@' << wanted.fps << ' ' << wanted.kilobits << " Kbps, "sv << wanted.protection << "% protection"sv;
+      if (before.width != wanted.width || before.height != wanted.height || before.fps != wanted.fps || before.kilobits != wanted.kilobits || before.protection != wanted.protection) {
+        session.mail->event<video::config_t>(mail::reconfigure)->raise(config);
+      }
+    }
+
+    bool goes_to(session_t &session, const boost::asio::ip::address &address) {
+      return net::normalize_address(session.video.peer.address()) == net::normalize_address(address);
     }
   }  // namespace session
 }  // namespace stream

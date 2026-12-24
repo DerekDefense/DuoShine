@@ -569,6 +569,17 @@ namespace rtsp_stream {
       }
     }
 
+    // duoshine
+    std::shared_ptr<stream::session_t> find(const boost::asio::ip::address &address) {
+      auto lg = _session_slots.lock();
+      for (auto &slot : *_session_slots) {
+        if (stream::session::state(*slot) == stream::session::state_e::RUNNING && stream::session::goes_to(*slot, address)) {
+          return slot;
+        }
+      }
+      return nullptr;
+    }
+
     /**
      * @brief Removes the provided session from the set of sessions.
      * @param session The session to remove.
@@ -641,6 +652,10 @@ namespace rtsp_stream {
 
   void terminate_sessions() {
     server.clear(true);
+  }
+
+  std::shared_ptr<stream::session_t> find_session(const boost::asio::ip::address &address) {
+    return server.find(address);
   }
 
   int send(tcp::socket &sock, const std::string_view &sv) {
@@ -1058,6 +1073,7 @@ namespace rtsp_stream {
     // by using FEC percentage and audio quality settings. If the calculated bitrate ends up
     // too low, we'll allow it to exceed the limits rather than reducing the encoding bitrate
     // down to nearly nothing.
+    config.configuredKilobits = configuredBitrateKbps ? (int) configuredBitrateKbps : config.monitor.bitrate;  // duoshine
     if (configuredBitrateKbps) {
       BOOST_LOG(debug) << "Client configured bitrate is "sv << configuredBitrateKbps << " Kbps"sv;
 

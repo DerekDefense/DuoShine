@@ -969,6 +969,9 @@ namespace platf {
 #ifdef SUNSHINE_BUILD_PORTAL
       PORTAL,  ///< XDG PORTAL
 #endif
+#ifdef SUNSHINE_BUILD_GAMESCOPE
+      GAMESCOPE,  ///< duoshine: SteamOS Gaming Mode
+#endif
       MAX_FLAGS  ///< The maximum number of flags
     };
   }  // namespace source
@@ -1031,7 +1034,17 @@ namespace platf {
   }
 #endif
 
+#ifdef SUNSHINE_BUILD_GAMESCOPE
+  std::vector<std::string> gamescope_display_names();
+  std::shared_ptr<display_t> gamescope_display(mem_type_e hwdevice_type, const std::string &display_name, const video::config_t &config);
+#endif
+
   std::vector<std::string> display_names(mem_type_e hwdevice_type) {
+#ifdef SUNSHINE_BUILD_GAMESCOPE
+    if (sources[source::GAMESCOPE]) {
+      return gamescope_display_names();
+    }
+#endif
 #ifdef SUNSHINE_BUILD_CUDA
     // display using NvFBC only supports mem_type_e::cuda
     if (sources[source::NVFBC] && hwdevice_type == mem_type_e::cuda) {
@@ -1076,6 +1089,13 @@ namespace platf {
   }
 
   std::shared_ptr<display_t> display(mem_type_e hwdevice_type, const std::string &display_name, const video::config_t &config) {
+#ifdef SUNSHINE_BUILD_GAMESCOPE
+    if (sources[source::GAMESCOPE]) {
+      BOOST_LOG(info) << "Screencasting from Gaming Mode"sv;
+      return gamescope_display(hwdevice_type, display_name, config);
+    }
+#endif
+
     // Keep KMS as first element to check before dropping CAP_SYS_ADMIN
 #ifdef SUNSHINE_BUILD_DRM
     if (sources[source::KMS]) {
@@ -1180,6 +1200,13 @@ namespace platf {
 #ifdef SUNSHINE_BUILD_KWIN
     if (((config::video.capture.empty() && sources.none()) || config::video.capture == "kwin") && verify_kwin()) {
       sources[source::KWIN] = true;
+    }
+#endif
+
+#ifdef SUNSHINE_BUILD_GAMESCOPE
+    // Only when asked for by name: on a desktop the others are better.
+    if (config::video.capture == "gamescope") {
+      sources[source::GAMESCOPE] = true;
     }
 #endif
 

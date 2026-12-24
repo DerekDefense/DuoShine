@@ -270,6 +270,13 @@ if(PIPEWIRE_FOUND AND GIO_FOUND AND ${SUNSHINE_ENABLE_PORTAL})
             "${CMAKE_SOURCE_DIR}/src/platform/linux/portalgrab.cpp")
 endif()
 
+# duoshine: SteamOS Gaming Mode, from Gamescope's own PipeWire stream
+if(PIPEWIRE_FOUND AND X11_FOUND)
+    add_compile_definitions(SUNSHINE_BUILD_GAMESCOPE)
+    list(APPEND PLATFORM_TARGET_FILES
+            "${CMAKE_SOURCE_DIR}/src/platform/linux/gamescopegrab.cpp")
+endif()
+
 # KWin ScreenCast (direct Wayland protocol, bypasses portal)
 set(KWIN_FOUND OFF)
 if(PIPEWIRE_FOUND AND WAYLAND_FOUND AND ${SUNSHINE_ENABLE_KWIN})

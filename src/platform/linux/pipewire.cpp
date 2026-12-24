@@ -158,6 +158,11 @@ namespace pipewire {
       stream_data.frame_ready = ready;
     }
 
+    // duoshine: only Gamescope knows this. It offers its picture no larger than this, keeping its shape.
+    void request_size(uint32_t width, uint32_t height) {
+      requested_size = SPA_RECTANGLE(width, height);
+    }
+
     int init(const int stream_fd, const uint32_t stream_node, const uint64_t stream_object_serial, std::shared_ptr<shared_state_t> shared_state) {
       fd = stream_fd;
       node = stream_node;
@@ -359,6 +364,7 @@ namespace pipewire {
     uint32_t node;
     uint64_t object_serial;
     bool negotiate_maxframerate_ = true;
+    struct spa_rectangle requested_size {0, 0};  // duoshine: Gamescope's own addition to the format
 
     struct spa_pod *build_format_parameter(struct spa_pod_builder *b, uint32_t width, uint32_t height, uint32_t refresh_rate, int32_t format, uint64_t *modifiers, int n_modifiers) {
       struct spa_pod_frame object_frame;
@@ -382,6 +388,11 @@ namespace pipewire {
       spa_pod_builder_add(b, SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&framerates[0]), 0);
       if (negotiate_maxframerate_) {
         spa_pod_builder_add(b, SPA_FORMAT_VIDEO_maxFramerate, SPA_POD_CHOICE_RANGE_Fraction(&framerates[0], &framerates[1], &framerates[2]), 0);
+      }
+
+      if (requested_size.width > 0) {
+        constexpr uint32_t gamescope_requested_size = 0x70000;
+        spa_pod_builder_add(b, gamescope_requested_size, SPA_POD_Rectangle(&requested_size), 0);
       }
 
       if (format == SPA_VIDEO_FORMAT_xBGR_210LE) {
@@ -687,7 +698,7 @@ namespace pipewire {
       }
       mem_type = hwdevice_type;
 
-      if (get_dmabuf_modifiers() < 0) {
+      if (find_formats() < 0) {
         return -1;
       }
 
@@ -734,7 +745,7 @@ namespace pipewire {
       while (timeout_ms > 0) {
         negotiated_w = shared_state->negotiated_width.load();
         negotiated_h = shared_state->negotiated_height.load();
-        if (negotiated_w > 0 && negotiated_h > 0) {
+        if (negotiated_w > 0 && negotiated_h > 0 && size_is_final(negotiated_w, negotiated_h)) {
           break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -755,8 +766,20 @@ namespace pipewire {
         env_logical_width = 0;
         verify_and_update_display_parameters();
       }
+      settled();
 
       return 0;
+    }
+
+    // duoshine: Gamescope settles on a size in two steps, and only a part of its picture is the game.
+    virtual bool size_is_final(int negotiated_width, int negotiated_height) {
+      return true;
+    }
+
+    virtual void settled() {}
+
+    virtual int find_formats() {
+      return get_dmabuf_modifiers();
     }
 
     platf::capture_e snapshot(const pull_free_image_cb_t &pull_free_image_cb, std::shared_ptr<platf::img_t> &img_out, std::chrono::milliseconds timeout, bool show_cursor) {
@@ -794,10 +817,10 @@ namespace pipewire {
       // Note: this img_t type is also used for memory buffers
       auto img = std::make_shared<egl::img_descriptor_t>();
 
-      img->width = width;
-      img->height = height;
+      img->width = picture_width ? picture_width : width;
+      img->height = picture_height ? picture_height : height;
       img->pixel_pitch = 4;
-      img->row_pitch = img->pixel_pitch * width;
+      img->row_pitch = img->pixel_pitch * img->width;
       img->sequence = 0;
       img->serial = std::numeric_limits<decltype(img->serial)>::max();
       img->data = nullptr;
@@ -880,13 +903,13 @@ namespace pipewire {
     std::unique_ptr<platf::avcodec_encode_device_t> make_avcodec_encode_device(platf::pix_fmt_e pix_fmt) override {
 #ifdef SUNSHINE_BUILD_VAAPI
       if (mem_type == platf::mem_type_e::vaapi) {
-        return va::make_avcodec_encode_device(width, height, n_dmabuf_infos > 0);
+        return va::make_avcodec_encode_device(width, height, crop_x, crop_y, n_dmabuf_infos > 0);
       }
 #endif
 
 #ifdef SUNSHINE_BUILD_VULKAN
       if (mem_type == platf::mem_type_e::vulkan && n_dmabuf_infos > 0) {
-        return vk::make_avcodec_encode_device_vram(width, height, 0, 0);
+        return vk::make_avcodec_encode_device_vram(width, height, crop_x, crop_y);
       }
 #endif
 
@@ -894,7 +917,7 @@ namespace pipewire {
       if (mem_type == platf::mem_type_e::cuda) {
         if (display_is_nvidia && n_dmabuf_infos > 0) {
           // Display GPU is NVIDIA - can use DMA-BUF directly
-          return cuda::make_avcodec_gl_encode_device(width, height, 0, 0);
+          return cuda::make_avcodec_gl_encode_device(width, height, crop_x, crop_y);
         } else {
           // Hybrid system (Intel display + NVIDIA encode) - use memory buffer path
           // DMA-BUFs from Intel GPU cannot be imported into CUDA
@@ -1087,18 +1110,25 @@ namespace pipewire {
       return 0;
     }
 
-    platf::mem_type_e mem_type;
     wl::display_t wl_display;
-    std::array<struct dmabuf_format_info_t, MAX_DMABUF_FORMATS> dmabuf_infos;
-    int n_dmabuf_infos;
-    bool display_is_nvidia = false;  // Track if display GPU is NVIDIA
     std::chrono::nanoseconds delay;
     std::optional<std::uint64_t> last_pts {};
     std::optional<std::uint64_t> last_seq {};
     std::uint64_t sequence {};
-    uint32_t framerate;
 
   protected:
+    platf::mem_type_e mem_type;
+    std::array<struct dmabuf_format_info_t, MAX_DMABUF_FORMATS> dmabuf_infos;
+    int n_dmabuf_infos = 0;
+    bool display_is_nvidia = false;  // Track if display GPU is NVIDIA
+    uint32_t framerate;
+
+    // duoshine: where the game is in a larger picture, and how large that is when it isn't all of it
+    int crop_x = 0;
+    int crop_y = 0;
+    int picture_width = 0;
+    int picture_height = 0;
+
     // Allow subclasses to access for pipewire requirements setup and stream dead checks
     pipewire_t pipewire;
     std::shared_ptr<shared_state_t> shared_state;

@@ -23,6 +23,7 @@ extern "C" {
 #include "cbs.h"
 #include "config.h"
 #include "display_device.h"
+#include "duoshine.h"
 #include "globals.h"
 #include "input.h"
 #include "logging.h"
@@ -452,6 +453,7 @@ namespace video {
   struct capture_ctx_t {
     img_event_t images;
     config_t config;
+    std::shared_ptr<std::atomic<int>> live_framerate;  // duoshine: follows changes while streaming
   };
 
   struct capture_thread_async_ctx_t {
@@ -1477,7 +1479,15 @@ namespace video {
 
               // Process any pending display switch with the new list of displays
               if (switch_display_event->peek()) {
-                display_p = std::clamp(*switch_display_event->pop(), 0, (int) display_names.size() - 1);
+                if (auto wanted = *switch_display_event->pop(); wanted >= 0) {  // duoshine: -1 only starts this display again
+                  display_p = std::clamp(wanted, 0, (int) display_names.size() - 1);
+                }
+              }
+
+              // duoshine: the speed may have changed since
+              if (auto &first = capture_ctxs.front(); first.live_framerate && first.live_framerate->load() != first.config.framerate) {
+                first.config.framerate = first.live_framerate->load();
+                first.config.framerateX100 = 0;
               }
 
               // reset_display() will sleep between retries
@@ -2024,8 +2034,11 @@ namespace video {
     std::unique_ptr<platf::encode_device_t> encode_device,
     safe::signal_t &reinit_event,
     const encoder_t &encoder,
-    void *channel_data
+    void *channel_data,
+    std::shared_ptr<platf::img_t> &last_img  // duoshine: the picture an encoder made during a stream starts from
   ) {
+    auto bit_depth = encode_device->colorspace.bit_depth;
+    auto is_hdr = colorspace_is_hdr(encode_device->colorspace);
     auto session = make_encode_session(disp.get(), encoder, config, disp->width, disp->height, std::move(encode_device));
     if (!session) {
       return;
@@ -2057,8 +2070,14 @@ namespace video {
     auto packets = mail::man->queue<packet_t>(mail::video_packets);
     auto idr_events = mail->event<bool>(mail::idr);
     auto invalidate_ref_frames_events = mail->event<std::pair<int64_t, int64_t>>(mail::invalidate_ref_frames);
+    auto reconfigure_event = mail->event<config_t>(mail::reconfigure);
+    duoshine::encoding_started(channel_data, {config, std::string {encoder.name} + " " + std::string {encoder.codec_from_config(config).name}, disp->width, disp->height, bit_depth, is_hdr});
 
-    {
+    if (last_img) {
+      if (session->convert(*last_img)) {
+        return;
+      }
+    } else {
       // Load a dummy image into the AVFrame to ensure we have something to encode
       // even if we timeout waiting on the first frame. This is a relatively large
       // allocation which can be freed immediately after convert(), so we do this
@@ -2077,7 +2096,7 @@ namespace video {
       //
       // If we have to reinit before we have received any captured frames, we will encode
       // the blank dummy frame just to let Moonlight know that we're alive.
-      if (shutdown_event->peek() || !images->running() || (reinit_event.peek() && frame_nr > 1)) {
+      if (shutdown_event->peek() || !images->running() || (reinit_event.peek() && frame_nr > 1) || reconfigure_event->peek()) {
         break;
       }
 
@@ -2108,6 +2127,7 @@ namespace video {
             BOOST_LOG(error) << "Could not convert image"sv;
             return;
           }
+          last_img = std::move(img);
         } else if (!images->running()) {
           break;
         }
@@ -2460,7 +2480,10 @@ namespace video {
       return;
     }
 
-    ref->capture_ctx_queue->raise(capture_ctx_t {images, config});
+    auto live_framerate = std::make_shared<std::atomic<int>>(config.framerate);
+    auto reconfigure_event = mail->event<config_t>(mail::reconfigure);
+    std::shared_ptr<platf::img_t> last_img;
+    ref->capture_ctx_queue->raise(capture_ctx_t {images, config, live_framerate});
 
     if (!ref->capture_ctx_queue->running()) {
       return;
@@ -2477,9 +2500,26 @@ namespace video {
     while (!shutdown_event->peek() && images->running()) {
       // Wait for the main capture event when the display is being reinitialized
       if (ref->reinit_event.peek()) {
+        last_img.reset();  // it may belong to the display that is going away
         std::this_thread::sleep_for(20ms);
         continue;
       }
+
+      // duoshine: take the newest wish. Only the encoder is made again, unless the display has to run at another speed.
+      if (reconfigure_event->peek()) {
+        auto before = config.framerate;
+        config = *reconfigure_event->pop();
+        if (config.framerate != before) {
+          live_framerate->store(config.framerate);
+          last_img.reset();
+          mail::man->event<int>(mail::switch_display)->raise(-1);
+          for (int i = 0; i < 50 && !ref->reinit_event.peek(); i++) {
+            std::this_thread::sleep_for(2ms);
+          }
+          continue;
+        }
+      }
+
       // Wait for the display to be ready
       std::shared_ptr<platf::display_t> display;
       {
@@ -2521,8 +2561,12 @@ namespace video {
         std::move(encode_device),
         ref->reinit_event,
         *ref->encoder_p,
-        channel_data
+        channel_data,
+        last_img
       );
+      if (ref->reinit_event.peek()) {
+        last_img.reset();
+      }
     }
   }
 

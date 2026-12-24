@@ -22,6 +22,7 @@
 // local includes
 #include "config.h"
 #include "display_device.h"
+#include "duoshine.h"
 #include "file_handler.h"
 #include "globals.h"
 #include "httpcommon.h"
@@ -760,6 +761,7 @@ namespace nvhttp {
       }
     }
     tree.put("root.ServerCodecModeSupport", codec_mode_flags);
+    tree.put("root.DuoShine", duoshine::PROTOCOL);
 
     if (!config::nvhttp.external_ip.empty()) {
       tree.put("root.ExternalIP", config::nvhttp.external_ip);
@@ -1175,6 +1177,13 @@ namespace nvhttp {
       resume(host_audio, resp, req);
     };
     https_server.resource["^/cancel$"]["GET"] = cancel;
+    auto duoshine_stream = [](resp_https_t response, req_https_t request) {
+      SimpleWeb::CaseInsensitiveMultimap headers {{"Content-Type", "application/json"}};
+      response->write(duoshine::stream_request(request->remote_endpoint().address(), request->content.string()), headers);
+      response->close_connection_after_response = true;
+    };
+    https_server.resource["^/duoshine/stream$"]["GET"] = duoshine_stream;
+    https_server.resource["^/duoshine/stream$"]["POST"] = duoshine_stream;
 
     https_server.config.reuse_address = true;
     https_server.config.address = net::get_bind_address(address_family);

@@ -11,6 +11,10 @@
 #include "crypto.h"
 #include "thread_safe.h"
 
+namespace stream {
+  struct session_t;  // duoshine
+}
+
 namespace rtsp_stream {
   constexpr auto RTSP_SETUP_PORT = 21;
 
@@ -59,6 +63,11 @@ namespace rtsp_stream {
    * @brief Terminates all running streaming sessions.
    */
   void terminate_sessions();
+
+  /**
+   * @brief duoshine: the running stream that goes to an address, if there is one.
+   */
+  std::shared_ptr<stream::session_t> find_session(const boost::asio::ip::address &address);
 
   /**
    * @brief Runs the RTSP server loop.
