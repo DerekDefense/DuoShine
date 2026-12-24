@@ -1,0 +1,11 @@
+{
+  "name": "DuoShine",
+  "author": "DerekDefense",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["streaming"],
+    "description": "Pair and watch over DuoShine, which plays this PC's games on an iPhone Duo or iPad.",
+    "image": ""
+  }
+}

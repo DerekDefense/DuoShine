@@ -1,0 +1,81 @@
+#!/bin/bash
+# DuoShine on SteamOS. Everything it has is in the home folder; `duoshine uninstall` takes it all away again.
+#   duoshine status            is it running, and what is streaming
+#   duoshine pair PIN          lets in the device that shows this PIN
+#   duoshine start | stop      now, and at every start of the PC
+#   duoshine games on | off    shows your Steam games one by one, or only Gaming Mode
+#   duoshine address           what to type on the device if it doesn't find this PC
+#   duoshine web               name and password for the full settings at https://localhost:47990
+#   duoshine check             what this PC can do, for a report. Changes nothing
+#   duoshine extras            optional steps that need your password, each explained first
+#   duoshine log | update | uninstall
+set -uo pipefail
+: "${HOME:?}"
+HERE=$HOME/.local/share/duoshine
+CONFIG=$HOME/.config/duoshine
+UNIT=duoshine.service
+say() { printf '%s\n' "$*"; }
+
+# Talks to the running DuoShine, with the password made at installation. It never leaves this PC.
+api() { # METHOD PATH [JSON]
+	python3 - "$CONFIG/local.json" "$@" <<'PY'
+import base64, json, ssl, sys, urllib.request
+login = json.load(open(sys.argv[1]))
+method, path, body = sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None
+request = urllib.request.Request("https://127.0.0.1:47990" + path, method=method, data=body.encode() if body else None)
+request.add_header("Authorization", "Basic " + base64.b64encode(f"{login['user']}:{login['password']}".encode()).decode())
+request.add_header("Content-Type", "application/json")
+loose = ssl.create_default_context(); loose.check_hostname = False; loose.verify_mode = ssl.CERT_NONE  # this same PC, with its own certificate
+try: print(urllib.request.urlopen(request, context=loose, timeout=5).read().decode())
+except Exception as problem: print(json.dumps({"error": str(problem)})); sys.exit(1)
+PY
+}
+
+# The libraries DuoShine brings are only used where the system has none. Using ours in place of the system's could keep
+# the graphics driver from loading. Worked out at every start, so a SteamOS update can't leave it wrong.
+link_libraries() {
+	local have file name
+	have=$( (ldconfig -p 2>/dev/null || /sbin/ldconfig -p) | awk '{print $1}')
+	mkdir -p "${HERE:?}/lib"
+	find "${HERE:?}/lib" -maxdepth 1 -type l -delete
+	for file in "${HERE:?}"/spare/*; do
+		name=$(basename "$file")
+		grep -qxF "$name" <<<"$have" || ln -s "$file" "${HERE:?}/lib/$name"
+	done
+}
+
+case ${1:-help} in
+run) # what the service starts
+	link_libraries
+	python3 "$HERE/bin/duoshine-games" "$CONFIG" || true
+	cd "$HERE" || exit 1
+	export CONFIGURATION_DIRECTORY=$CONFIG LD_LIBRARY_PATH=$HERE/lib
+	exec "$HERE/bin/sunshine" "$CONFIG/sunshine.conf" ;;
+status) if systemctl --user is-active --quiet $UNIT; then api GET /api/duoshine; else say '{"running": false}'; fi ;;
+pair)
+	[[ ${2:-} =~ ^[0-9]{4}$ ]] || { say "The PIN is the four digits your device shows."; exit 1; }
+	api POST /api/pin "{\"pin\": \"$2\", \"name\": \"DuoLight\"}" ;;
+link) link_libraries ;;
+start) systemctl --user enable --now $UNIT ;;
+stop) systemctl --user disable --now $UNIT ;;
+restart) systemctl --user restart $UNIT ;;
+games)
+	case ${2:-} in on) rm -f "$CONFIG/no-games" ;; off) touch "$CONFIG/no-games" ;; *) say "duoshine games on, or off"; exit 1 ;; esac
+	systemctl --user try-restart $UNIT ;;
+address) ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1 ;;
+web) python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print("https://localhost:47990\nname:", d["user"], "\npassword:", d["password"])' "$CONFIG/local.json" ;;
+log) journalctl --user -u $UNIT -n "${2:-80}" --no-pager -o cat ;;
+check) exec bash "$HERE/bin/duoshine-check" ;;
+extras) exec bash "$HERE/bin/duoshine-extras" "${@:2}" ;;
+update) curl -fsSL https://raw.githubusercontent.com/DerekDefense/DuoShine/main/steamos/install.sh | bash ;;
+uninstall)
+	systemctl --user disable --now $UNIT 2>/dev/null
+	rm -f "$HOME/.config/systemd/user/$UNIT" "$HOME/.local/bin/duoshine"; systemctl --user daemon-reload
+	# Only ever these two folders, spelled out, and only if they are really ours.
+	[[ ! -f $HOME/.local/share/duoshine/bin/sunshine ]] || rm -rf "${HOME:?}/.local/share/duoshine"
+	if [[ ${2:-} == --keep-pairings ]]; then say "Gone. Your pairings and settings are still in $CONFIG."
+	else [[ ! -f $HOME/.config/duoshine/sunshine.conf ]] || rm -rf "${HOME:?}/.config/duoshine"; say "Gone, with its pairings and settings."; fi
+	[[ ! -d $HOME/homebrew/plugins/DuoShine ]] || say "The Decky panel is still there. Remove it in Decky's own list, under Plugins."
+	[[ ! -e /etc/udev/rules.d/60-duoshine.rules ]] || say "One optional file is left: sudo rm /etc/udev/rules.d/60-duoshine.rules" ;;
+*) sed -n '2,11p' "$0" | sed 's/^# \?//' ;;
+esac

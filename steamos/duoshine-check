@@ -1,0 +1,50 @@
+#!/bin/bash
+# Says what this PC offers for streaming, above all whether Gaming Mode's picture can be had in HDR. Reads only. The answer
+# has no names or addresses in it, so it can be shared as it is.
+line() { printf '%-26s %s\n' "$1" "${2:-unknown}"; }
+echo "DuoShine check, $(date -u +%Y-%m-%d)"
+line "System" "$(. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME $VERSION_ID $BUILD_ID")"
+line "Kernel" "$(uname -r)"
+line "Graphics" "$(for c in /sys/class/drm/card[0-9]/device; do [[ -e $c/vendor ]] && echo "$(<"$c/vendor"):$(<"$c/device")"; done | sort -u | tr '\n' ' ')"
+line "Gamescope" "$( (gamescope --version 2>&1 || true) | grep -oE 'version [^ ]+' | head -1)"
+line "Gaming Mode running" "$(pgrep gamescope >/dev/null && echo yes || echo "no: run this in Gaming Mode, or over SSH while it runs")"
+echo; echo "Screens"
+for c in /sys/class/drm/card*-*; do
+	[[ -f $c/status && $(<"$c/status") == connected ]] || continue
+	line "  ${c##*/}" "$(head -1 "$c/modes"), HDR $(python3 - "$c/edid" <<'PY'
+import sys
+e = open(sys.argv[1], "rb").read(); found = "no"
+for start in range(128, len(e), 128):          # each extension block
+    b = e[start:start + 128]
+    if b[:1] != b"\x02": continue
+    at = 4
+    while at < b[2]:                            # its data blocks
+        kind, size = b[at] >> 5, b[at] & 31
+        if kind == 7 and b[at + 1] == 6: found = "yes (PQ)" if b[at + 2] & 4 else "yes"
+        at += size + 1
+print(found)
+PY
+)"
+done
+echo; echo "What Gaming Mode offers to capture (is there anything beside BGRx and NV12?)"
+if command -v pw-dump >/dev/null; then
+	pw-dump 2>/dev/null | python3 -c '
+import json, sys
+try: nodes = json.load(sys.stdin)
+except Exception: nodes = []
+found = False
+for n in nodes:
+    info = n.get("info") or {}
+    if (info.get("props") or {}).get("node.name") != "gamescope": continue
+    found = True
+    for f in (info.get("params") or {}).get("EnumFormat") or []:
+        print("  format", f.get("format"), "size", f.get("size"), *[f"{k}={f[k]}" for k in ("transferFunction", "colorPrimaries") if k in f])
+if not found: print("  Gamescope offers nothing. Is Gaming Mode running?")'
+else echo "  pw-dump is missing"; fi
+DISPLAY=:0 xprop -root GAMESCOPE_DISPLAY_SUPPORTS_HDR GAMESCOPE_DISPLAY_HDR_ENABLED GAMESCOPE_COLOR_APP_WANTS_HDR_FEEDBACK 2>/dev/null | sed 's/^/  /'
+echo; echo "Access"
+line "  /dev/uinput" "$([[ -w /dev/uinput ]] && echo "open: controllers, mouse and keyboard work" || echo "closed: controllers won't work")"
+line "  /dev/uhid" "$([[ -w /dev/uhid ]] && echo "open: a DualSense can be a DualSense" || echo "closed: see duoshine extras")"
+echo; echo "Video"
+if command -v vainfo >/dev/null; then vainfo 2>/dev/null | grep -E 'EncSlice' | sed 's/^ */  /'; else echo "  vainfo is missing"; fi
+journalctl --user -u duoshine.service --no-pager -o cat 2>/dev/null | grep -E 'Found .* encoder|PyroWave|\[gamescope\]|10-bit|HDR' | sed -E 's/^\[[^]]*\]: //' | sort -u | tail -25 | sed 's/^/  /'

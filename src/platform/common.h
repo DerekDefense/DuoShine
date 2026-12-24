@@ -532,6 +532,11 @@ namespace platf {
       return true;
     }
 
+    // duoshine: whether the display itself takes the client's size, and so has to change with it
+    virtual bool follows_client() {
+      return false;
+    }
+
     virtual ~display_t() = default;
 
     // Offsets for when streaming a specific monitor. By default, they are 0.

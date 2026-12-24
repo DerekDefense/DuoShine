@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Writes the list of games a device sees: Gaming Mode, then the installed Steam games with their covers, last played first."""
+import json, pathlib, re, sys
+
+config = pathlib.Path(sys.argv[1])
+home = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else pathlib.Path.home()
+apps = [{"name": "Gaming Mode", "image-path": "steam.png"}]
+
+# Tools and runtimes that Steam installs like games.
+NOT_GAMES = re.compile(r"^(Proton|Steam Linux Runtime|Steamworks|SteamVR|Steam Controller)", re.I)
+
+def steam_games():
+    root = next((r for r in (home / ".local/share/Steam", home / ".steam/steam") if (r / "steamapps").is_dir()), None)
+    if not root: return
+    libraries = [root]
+    index = root / "steamapps/libraryfolders.vdf"
+    if index.exists(): libraries += [pathlib.Path(p) for p in re.findall(r'"path"\s+"([^"]+)"', index.read_text(errors="replace"))]
+    seen = set()
+    for library in libraries:
+        for manifest in (library / "steamapps").glob("appmanifest_*.acf"):
+            text = manifest.read_text(errors="replace")
+            field = lambda name: (re.search(rf'"{name}"\s+"([^"]*)"', text) or [None, ""])[1]
+            number, name = field("appid"), field("name")
+            if not number.isdigit() or number in seen or not name or NOT_GAMES.match(name): continue
+            seen.add(number)
+            yield int(field("LastPlayed") or 0), name, number, root
+
+def cover(root, number):
+    cache = root / "appcache/librarycache"
+    places = [cache / f"{number}_library_600x900.jpg", cache / number / "library_600x900.jpg", *sorted((cache / number).glob("*/library_600x900.jpg"))]
+    return next((str(p) for p in places if p.exists()), "")
+
+if not (config / "no-games").exists():
+    for _, name, number, root in sorted(steam_games(), key=lambda g: (-g[0], g[1].lower())):
+        app = {"name": name, "detached": [f"setsid steam steam://rungameid/{number}"]}
+        if picture := cover(root, number): app["image-path"] = picture
+        apps.append(app)
+
+target = config / "sunshine/apps.json"
+target.parent.mkdir(parents=True, exist_ok=True)
+text = json.dumps({"env": {"PATH": "$(PATH):$(HOME)/.local/bin"}, "apps": apps}, indent=2, ensure_ascii=False)
+if not target.exists() or target.read_text() != text: target.write_text(text)
+print(f"{len(apps)} entries")

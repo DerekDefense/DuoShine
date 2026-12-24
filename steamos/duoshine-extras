@@ -1,0 +1,42 @@
+#!/bin/bash
+# The few things that can't be done from the home folder. Each says what it changes, asks, and can be undone.
+what=${1:-}
+ask() { local answer; read -r -p "$1 [y/N] " answer; [[ $answer == [yY]* ]]; }
+case $what in
+dualsense)
+	cat <<'TEXT'
+Let your DualSense be a DualSense
+  Games on this PC then see its touchpad, motion, light and adaptive triggers. For that, DuoShine has to make a pretend
+  controller through /dev/uhid, which SteamOS keeps for the administrator.
+  This writes one file, /etc/udev/rules.d/60-duoshine.rules, that opens /dev/uhid to whoever is logged in at this PC.
+  To undo it: duoshine extras dualsense off
+  SteamOS may drop the file in an update. If the touchpad stops working after one, do this again.
+TEXT
+	if [[ ${2:-} == off ]]; then sudo rm -f /etc/udev/rules.d/60-duoshine.rules; else
+		ask "Go ahead?" || exit 0
+		echo 'KERNEL=="uhid", TAG+="uaccess", OPTIONS+="static_node=uhid"' | sudo tee /etc/udev/rules.d/60-duoshine.rules >/dev/null
+	fi
+	sudo udevadm control --reload; sudo modprobe uhid 2>/dev/null; sudo udevadm trigger --name-match=uhid
+	systemctl --user try-restart duoshine.service; echo "Done." ;;
+hdr)
+	cat <<'TEXT'
+HDR from Gaming Mode, by way of the TV (an experiment)
+  Gaming Mode gives its picture to other programs only in SDR. What it sends to the TV can be HDR, and can be read there
+  with one special right (CAP_SYS_ADMIN) given to one file: DuoShine's own program in your home folder.
+  What it means: that program could then read any screen on this PC, and do more than programs normally may.
+  What you get: HDR, if a screen with HDR is connected and on. The picture then has the TV's shape and speed, not your device's.
+  To undo it: duoshine extras hdr off     An update of DuoShine undoes it as well.
+TEXT
+	conf=$HOME/.config/duoshine/sunshine.conf program=$HOME/.local/share/duoshine/bin/sunshine
+	if [[ ${2:-} == off ]]; then
+		sudo setcap -r "$program" 2>/dev/null; sed -i 's/^capture = .*/capture = gamescope/' "$conf"
+	else
+		ask "Go ahead?" || exit 0
+		sudo setcap cap_sys_admin+p "$program" && sed -i 's/^capture = .*/capture = kms/' "$conf"
+	fi
+	systemctl --user restart duoshine.service; echo "Done." ;;
+*)
+	echo "Optional, and explained before anything happens:"
+	echo "  duoshine extras dualsense   touchpad, motion, light and triggers of a DualSense, in games"
+	echo "  duoshine extras hdr         HDR from Gaming Mode by way of an HDR TV (an experiment)" ;;
+esac

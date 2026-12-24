@@ -1,0 +1,37 @@
+#!/bin/bash
+# Runs a real Gamescope without a screen, DuoShine capturing it, and DuoLight's probe playing from it. For CI, in an Arch container.
+#   try_gamescope.sh PACKAGE_FOLDER PROBE
+set -uo pipefail
+package=$(realpath "$1") probe=$(realpath "$2")
+export HOME=/tmp/deck XDG_RUNTIME_DIR=/tmp/run DUO_PROBE=/tmp/probe; mkdir -p "$HOME/.local/share" "$HOME/.config/duoshine/sunshine" $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR
+cp -r "$package" "$HOME/.local/share/duoshine"
+eval "$(dbus-launch --sh-syntax)"
+pipewire >/tmp/pipewire.log 2>&1 & sleep 1; wireplumber >/tmp/wireplumber.log 2>&1 & pipewire-pulse >/tmp/pulse.log 2>&1 & sleep 2
+
+echo "== Gamescope: $(gamescope --version 2>&1 | grep -o 'version.*' | head -1), output 3840x2160"
+gamescope --backend headless -W 3840 -H 2160 -w 1920 -h 1080 -r 60 --xwayland-count 2 --steam -- bash -c 'env | grep -E "DISPLAY" >/tmp/gs-env; exec glxgears -fullscreen' >/tmp/gamescope.log 2>&1 &
+sleep 8; cat /tmp/gs-env; pgrep -a gamescope | head -2
+games() { for d in :0 :1 :2 :3; do printf '%s ' "$d"; DISPLAY=$d xwininfo -root 2>/dev/null | grep -E 'geometry'; done; }
+echo "== the screens games see before"; games
+pw-dump | python3 -c 'import json, sys; [print(n["info"]["props"].get("node.name"), json.dumps((n["info"].get("params") or {}).get("EnumFormat"))[:900]) for n in json.load(sys.stdin) if (n.get("info") or {}).get("props", {}).get("node.name") == "gamescope"]'
+
+bash "$HOME/.local/share/duoshine/bin/duoshine" link
+printf '%s\n' 'sunshine_name = Trial' 'capture = gamescope' 'encoder = software' 'hevc_mode = 2' 'upnp = disabled' 'origin_web_ui_allowed = pc' 'min_log_level = 1' >"$HOME/.config/duoshine/sunshine.conf"
+cd "$HOME/.local/share/duoshine"
+export CONFIGURATION_DIRECTORY=$HOME/.config/duoshine LD_LIBRARY_PATH=$PWD/lib DISPLAY=$(sed -n 's/^DISPLAY=//p' /tmp/gs-env | head -1)
+[[ -n $DISPLAY ]] || export DISPLAY=:0
+bin/sunshine "$HOME/.config/duoshine/sunshine.conf" --creds trial trial >/dev/null 2>&1
+bin/sunshine "$HOME/.config/duoshine/sunshine.conf" >/tmp/sunshine.log 2>&1 & sleep 6
+echo "== still the same while nobody plays"; games
+unset LD_LIBRARY_PATH
+(timeout 40 "$probe" pair 127.0.0.1 1234 & sleep 3; curl -sk -u trial:trial -H 'Content-Type: application/json' -d '{"pin":"1234","name":"probe"}' https://127.0.0.1:47990/api/pin; wait)
+echo "== playing at the inner screen's size, then at the outer's without starting over"
+(sleep 5; games >/tmp/during) &
+timeout 60 "$probe" play 127.0.0.1 game=Desktop codec=hevc speed=30 screen=1336x940 megabits=20 seconds=5 change=sharpness:75 save=/tmp/last.hevc
+echo "== the screens games saw while playing"; cat /tmp/during
+sleep 2; echo "== and afterwards"; games
+ffmpeg -v error -y -sseof -0.2 -i /tmp/last.hevc -update 1 -q:v 4 /tmp/last.jpg 2>&1 | head -3; ffmpeg -v error -y -i /tmp/last.hevc -frames:v 1 -q:v 4 /tmp/first.jpg
+for f in first last; do [[ -f /tmp/$f.jpg ]] && base64 -w 400 /tmp/$f.jpg | sed "s/^/PICTURE gamescope-$f /"; done
+echo "== DuoShine's log"; grep -aE 'gamescope|DuoShine|Error|Fatal|PyroWave|negotiat|pipewire' /tmp/sunshine.log | cut -c1-240 | tail -60
+echo "== Gamescope's log"; tail -25 /tmp/gamescope.log | cut -c1-200
+kill %1 2>/dev/null; true

@@ -33,6 +33,7 @@
 #include "confighttp.h"
 #include "crypto.h"
 #include "display_device.h"
+#include "duoshine.h"
 #include "file_handler.h"
 #include "globals.h"
 #include "httpcommon.h"
@@ -592,6 +593,14 @@ namespace confighttp {
    *
    * @api_examples{/api/apps| GET| null}
    */
+  // duoshine: what is streaming now, for the panel in Gaming Mode
+  void getDuoShine(const resp_https_t &response, const req_https_t &request) {
+    if (!authenticate(response, request)) {
+      return;
+    }
+    send_response(response, nlohmann::json::parse(duoshine::status()));
+  }
+
   void getApps(const resp_https_t &response, const req_https_t &request) {
     if (!authenticate(response, request)) {
       return;
@@ -1779,6 +1788,7 @@ namespace confighttp {
     server.resource["^/api/csrf-token$"]["GET"] = getCSRFToken;
     server.resource["^/api/password$"]["POST"] = savePassword;
     server.resource["^/api/pin$"]["POST"] = savePin;
+    server.resource["^/api/duoshine$"]["GET"] = getDuoShine;
     server.resource["^/api/logs$"]["GET"] = getLogs;
     server.resource["^/api/reset-display-device-persistence$"]["POST"] = resetDisplayDevicePersistence;
     server.resource["^/api/restart$"]["POST"] = restart;

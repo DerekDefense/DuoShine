@@ -1,0 +1,31 @@
+#!/bin/bash
+# Builds DuoShine's package for SteamOS on Ubuntu 24.04, whose C library is older than SteamOS's.   build_steamos.sh OUT
+# Needs what .github/workflows/steamos.yml installs.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+out=$(realpath -m "$1"); mkdir -p "$out"
+export CC=${CC:-gcc-14} CXX=${CXX:-g++-14}
+
+cmake -S . -B build-steamos -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/duoshine -DSUNSHINE_ASSETS_DIR_DEF=share/sunshine \
+	-DBUILD_DOCS=OFF -DBUILD_TESTS=OFF -DBUILD_WERROR=OFF -DSUNSHINE_ENABLE_CUDA=OFF -DSUNSHINE_ENABLE_TRAY=OFF ${CMAKE_ARGS:-}
+cmake --build build-steamos
+[[ -f $out/work/build/libpyrowave-shared.so.1 ]] || scripts/duoshine/build_pyrowave.sh "$out/work"
+
+p=$out/package; mkdir -p "$p"/{bin,spare,share}
+cp build-steamos/sunshine "$p/bin/"; strip "$p/bin/sunshine"
+# A program with a special right (the optional HDR step) ignores LD_LIBRARY_PATH, but not a full path written into it.
+patchelf --set-rpath '/home/deck/.local/share/duoshine/lib' "$p/bin/sunshine"
+cp steamos/{duoshine,duoshine-games,duoshine-check,duoshine-extras} "$p/bin/"
+cp steamos/duoshine.service "$p/share/"
+DESTDIR=$out/install cmake --install build-steamos >/dev/null
+cp -r "$out/install/duoshine/share/sunshine" "$p/share/"
+cp LICENSE "$p/share/"; cp third-party/pyrowave/LICENSE "$p/share/LICENSE-pyrowave"
+[[ ! -f decky/DuoShine-decky.zip ]] || cp decky/DuoShine-decky.zip "$p/share/"
+
+# Everything it links to goes along, except the C library itself and what belongs to the graphics driver.
+ldd build-steamos/sunshine | awk '$3 ~ /^\// {print $3}' | grep -vE '/(ld-linux|libc|libm|libmvec|libdl|librt|libpthread|libresolv|libvulkan|libgcc_s|libdrm|libgbm|libEGL|libGL|libGLX|libGLdispatch|libwayland)[^/]*$' |
+	while read -r lib; do cp -L "$lib" "$p/spare/"; done
+cp -L "$out/work/build/libpyrowave-shared.so.1" "$p/spare/"
+tar -czf "$out/duoshine-steamos.tar.gz" -C "$p" bin spare share
+(cd "$out" && sha256sum duoshine-steamos.tar.gz >duoshine-steamos.tar.gz.sha256)
+ls -la "$out"/*.tar.gz; ls "$p/spare" | tr '\n' ' '

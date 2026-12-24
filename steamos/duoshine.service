@@ -1,0 +1,17 @@
+[Unit]
+Description=DuoShine, for playing this PC's games on an iPhone Duo or iPad
+Documentation=https://github.com/DerekDefense/DuoShine
+# Started beside Gaming Mode and never a part of it: whatever happens here, Gaming Mode starts as always.
+After=pipewire.service
+StartLimitIntervalSec=300
+StartLimitBurst=8
+
+[Service]
+ExecStart=%h/.local/share/duoshine/bin/duoshine run
+Restart=on-failure
+RestartSec=5
+# Gaming Mode's own X display takes the orders about the size of games.
+Environment=DISPLAY=:0
+
+[Install]
+WantedBy=default.target

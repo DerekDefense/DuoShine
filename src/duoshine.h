@@ -55,4 +55,7 @@ namespace duoshine {
    * @return JSON: what is true now, and what was refused with the reason.
    */
   std::string stream_request(const boost::asio::ip::address &address, const std::string &body);
+
+  /// The same for everything that is streaming now, for the PC's own panel.
+  std::string status();
 }  // namespace duoshine

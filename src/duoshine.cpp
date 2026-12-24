@@ -11,7 +11,9 @@
 #include <nlohmann/json.hpp>
 
 // local includes
+#include "config.h"
 #include "duoshine.h"
+#include "pyrowave_encode.h"
 #include "logging.h"
 #include "platform/common.h"
 #include "rtsp.h"
@@ -37,6 +39,22 @@ namespace duoshine {
         default:
           return "unknown";
       }
+    }
+
+    nlohmann::json describe(const encoding_t &now) {
+      return {
+        {"width", now.config.width},
+        {"height", now.config.height},
+        {"fps", now.config.framerate},
+        {"kilobits", now.config.bitrate},
+        {"codec", codec_name(now.config.videoFormat)},
+        {"encoder", now.encoder},
+        {"hdr", now.hdr},
+        {"bits", now.bits},
+        {"fullColour", now.config.chromaSamplingType == 1},
+        {"sourceWidth", now.source_width},
+        {"sourceHeight", now.source_height},
+      };
     }
   }  // namespace
 
@@ -98,25 +116,24 @@ namespace duoshine {
       auto live = stream::session::live(*session);
       std::lock_guard lock {mutex};
       if (auto it = encodings.find(session.get()); it != encodings.end()) {
-        auto &now = it->second;
-        answer["stream"] = {
-          {"width", live.width},
-          {"height", live.height},
-          {"fps", live.fps},
-          {"kilobits", live.kilobits},
-          {"protection", live.protection},
-          {"codec", codec_name(now.config.videoFormat)},
-          {"encoder", now.encoder},
-          {"hdr", now.hdr},
-          {"bits", now.bits},
-          {"fullColour", now.config.chromaSamplingType == 1},
-          {"sourceWidth", now.source_width},
-          {"sourceHeight", now.source_height},
-        };
+        auto stream = describe(it->second);
+        stream["kilobits"] = live.kilobits;
+        stream["protection"] = live.protection;
+        stream["capture"] = config::video.capture.empty() ? "automatic" : config::video.capture;
+        answer["stream"] = stream;
       }
     }
     if (!refused.empty()) {
       answer["refused"] = refused;
+    }
+    return answer.dump();
+  }
+
+  std::string status() {
+    nlohmann::json answer {{"version", PROJECT_VERSION}, {"pyrowave", pyrowave::available()}, {"streams", nlohmann::json::array()}};
+    std::lock_guard lock {mutex};
+    for (auto &[channel, now] : encodings) {
+      answer["streams"].push_back(describe(now));
     }
     return answer.dump();
   }

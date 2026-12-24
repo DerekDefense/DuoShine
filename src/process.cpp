@@ -507,6 +507,11 @@ namespace proc {
     auto image_extension = std::filesystem::path(app_image_path).extension().string();
     boost::to_lower(image_extension);
 
+    // duoshine: Steam's own covers are JPEG, and every client reads those
+    if ((image_extension == ".jpg" || image_extension == ".jpeg") && std::filesystem::exists(app_image_path)) {
+      return app_image_path;
+    }
+
     // return the default box image if the extension is not "png"
     if (image_extension != ".png") {
       return DEFAULT_APP_IMAGE_PATH;

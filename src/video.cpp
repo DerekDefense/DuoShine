@@ -454,7 +454,7 @@ namespace video {
   struct capture_ctx_t {
     img_event_t images;
     config_t config;
-    std::shared_ptr<std::atomic<int>> live_framerate;  // duoshine: follows changes while streaming
+    std::shared_ptr<sync_util::sync_t<config_t>> live;  // duoshine: follows changes while streaming
   };
 
   struct capture_thread_async_ctx_t {
@@ -1180,6 +1180,7 @@ namespace video {
   };
 
   static encoder_t *chosen_encoder;
+  std::atomic<bool> probing = false;
   int active_hevc_mode;
   int active_av1_mode;
   bool last_encoder_probe_supported_ref_frames_invalidation = false;
@@ -1485,10 +1486,10 @@ namespace video {
                 }
               }
 
-              // duoshine: the speed may have changed since
-              if (auto &first = capture_ctxs.front(); first.live_framerate && first.live_framerate->load() != first.config.framerate) {
-                first.config.framerate = first.live_framerate->load();
-                first.config.framerateX100 = 0;
+              // duoshine: the wishes may have changed since
+              if (auto &first = capture_ctxs.front(); first.live) {
+                auto lg = first.live->lock();
+                first.config = first.live->raw;
               }
 
               // reset_display() will sleep between retries
@@ -2506,10 +2507,10 @@ namespace video {
       return;
     }
 
-    auto live_framerate = std::make_shared<std::atomic<int>>(config.framerate);
+    auto live = std::make_shared<sync_util::sync_t<config_t>>(config);
     auto reconfigure_event = mail->event<config_t>(mail::reconfigure);
     std::shared_ptr<platf::img_t> last_img;
-    ref->capture_ctx_queue->raise(capture_ctx_t {images, config, live_framerate});
+    ref->capture_ctx_queue->raise(capture_ctx_t {images, config, live});
 
     if (!ref->capture_ctx_queue->running()) {
       return;
@@ -2531,12 +2532,19 @@ namespace video {
         continue;
       }
 
-      // duoshine: take the newest wish. Only the encoder is made again, unless the display has to run at another speed.
+      // duoshine: take the newest wish. Only the encoder is made again, unless the display has to change with it.
       if (reconfigure_event->peek()) {
-        auto before = config.framerate;
+        auto before = config;
         config = *reconfigure_event->pop();
-        if (config.framerate != before) {
-          live_framerate->store(config.framerate);
+        {
+          auto lg = live->lock();
+          live->raw = config;
+        }
+        bool follows = false;
+        if (auto lg = ref->display_wp.lock(); auto display = ref->display_wp->lock()) {
+          follows = display->follows_client();
+        }
+        if (config.framerate != before.framerate || (follows && (config.width != before.width || config.height != before.height))) {
           last_img.reset();
           mail::man->event<int>(mail::switch_display)->raise(-1);
           for (int i = 0; i < 50 && !ref->reinit_event.peek(); i++) {
@@ -2861,6 +2869,11 @@ namespace video {
   }
 
   int probe_encoders() {
+    probing = true;
+    auto probing_guard = util::fail_guard([] {
+      probing = false;
+    });
+
     if (!allow_encoder_probing()) {
       // Error already logged
       return -1;

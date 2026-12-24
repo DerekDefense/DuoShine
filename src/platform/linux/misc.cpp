@@ -413,8 +413,14 @@ namespace platf {
     // Nothing to do
   }
 
+#ifdef SUNSHINE_BUILD_GAMESCOPE
+  void gamescope_restore();
+#endif
+
   void streaming_will_stop() {
-    // Nothing to do
+#ifdef SUNSHINE_BUILD_GAMESCOPE
+    gamescope_restore();
+#endif
   }
 
   void restart_on_exit() {

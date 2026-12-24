@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <optional>
 #include <thread>
 
@@ -139,6 +140,23 @@ namespace gamescope {
     Display *display = nullptr;
   };
 
+  /// What games saw before the first stream, to give back after the last one.
+  static std::mutex original_mutex;
+  static std::optional<std::pair<int, int>> original;
+
+  /// The screen games see now, which is the size of the second of Gamescope's X displays.
+  static std::optional<std::pair<int, int>> game_size() {
+    for (auto name : {std::getenv("DUOSHINE_GAMES_DISPLAY"), const_cast<char *>(":1")}) {
+      if (auto display = name ? XOpenDisplay(name) : nullptr) {
+        XWindowAttributes attributes {};
+        XGetWindowAttributes(display, DefaultRootWindow(display), &attributes);
+        XCloseDisplay(display);
+        return std::pair {attributes.width, attributes.height};
+      }
+    }
+    return std::nullopt;
+  }
+
   /**
    * @brief The size to ask Gamescope's stream for so that the game inside it has exactly the wanted size, and where the game is.
    * @param output Gamescope's own output.
@@ -183,7 +201,15 @@ namespace gamescope {
       out_pipewire_node = node.id;
       out_pipewire_objectserial = node.serial;
 
-      if (control_t control; control) {
+      if (video::probing) {
+        // Encoders are only being tried. Whatever is on the TV stays as it is.
+      } else if (control_t control; control) {
+        {
+          std::lock_guard lock {original_mutex};
+          if (!original) {
+            original = game_size();
+          }
+        }
         control.set_game_size(wanted_width, wanted_height);
         BOOST_LOG(info) << "[gamescope] Games now see a screen of "sv << wanted_width << 'x' << wanted_height;
       } else {
@@ -206,6 +232,10 @@ namespace gamescope {
       dmabuf_infos[1] = {SPA_VIDEO_FORMAT_BGRx, &linear, 1};
       n_dmabuf_infos = 2;
       return 0;
+    }
+
+    bool follows_client() override {
+      return true;
     }
 
     void verify_and_update_display_parameters() override {
@@ -267,6 +297,19 @@ namespace platf {
     }
     auto display = std::make_shared<gamescope::gamescope_t>(config);
     return display->init(hwdevice_type, display_name, config) ? nullptr : display;
+  }
+
+  /// Gives games back the screen they had before.
+  void gamescope_restore() {
+    std::lock_guard lock {gamescope::original_mutex};
+    if (!gamescope::original) {
+      return;
+    }
+    if (gamescope::control_t control; control) {
+      control.set_game_size(gamescope::original->first, gamescope::original->second);
+      BOOST_LOG(info) << "[gamescope] Games have their own screen size back: "sv << gamescope::original->first << 'x' << gamescope::original->second;
+    }
+    gamescope::original.reset();
   }
 
   std::vector<std::string> gamescope_display_names() {
