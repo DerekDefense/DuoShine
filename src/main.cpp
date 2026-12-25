@@ -395,6 +395,25 @@ int main(int argc, char *argv[]) {
     return lifetime::desired_exit_code;
   }
 
+#ifdef __linux__
+  // duoshine: at the start of the PC, Gaming Mode may come up after this. As long as it isn't there, nothing can be said about
+  // what the graphics card can encode, and devices would be told only of H.264. So look again as soon as there is a picture.
+  std::thread gaming_mode_thread {[shutdown_event] {
+    while (!shutdown_event->peek() && !video::encoder_found() && config::video.capture == "gamescope") {
+      std::this_thread::sleep_for(1s);
+      if (!platf::display_names(platf::mem_type_e::unknown).empty()) {
+        BOOST_LOG(info) << "Gaming Mode is up"sv;
+        // Its first picture takes a moment more
+        std::this_thread::sleep_for(3s);
+        video::probe_encoders();
+      }
+    }
+  }};
+  auto gaming_mode_guard = util::fail_guard([&gaming_mode_thread] {
+    gaming_mode_thread.join();
+  });
+#endif
+
   std::thread httpThread {nvhttp::start};
   std::thread configThread {confighttp::start};
   std::thread rtspThread {rtsp_stream::start};

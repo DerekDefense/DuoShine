@@ -66,6 +66,10 @@ This can't lock you out. The switch is kept in a folder that is emptied at every
 - `duoshine extras dualsense` lets a DualSense be a DualSense for the PC's games: touchpad, motion, light and adaptive triggers. Without it, games see an ordinary controller with rumble.
 - `duoshine extras hdr` is a second way to HDR, read straight from the TV. Try `duoshine screen on` first.
 
+### Desktop Mode
+
+What is above is for Gaming Mode. In Desktop Mode there is no Gamescope to take the picture from, and DuoShine says so. If you want that too, open `duoshine web`, *Configuration, Audio/Video*, and choose another way to capture. Gaming Mode is `gamescope`.
+
 ## Windows
 
 1. Download the installer from the [newest build](https://github.com/DerekDefense/DuoShine/releases/tag/latest) and run it. Windows will say it doesn't know who made it, because it isn't signed. If you have Sunshine already, it takes its place and keeps its settings.

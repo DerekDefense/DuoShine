@@ -372,6 +372,9 @@ namespace video {
    */
   int probe_encoders();
 
+  /// duoshine: whether the last search found an encoder. Without a screen to look at it never does.
+  bool encoder_found();
+
   // Several NTSC standard refresh rates are hardcoded here, because their
   // true rate requires a denominator of 1001. ffmpeg's av_d2q() would assume it could
   // reduce 29.97 to 2997/100 but this would be slightly wrong. We also include

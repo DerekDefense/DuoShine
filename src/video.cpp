@@ -2868,7 +2868,15 @@ namespace video {
     return true;
   }
 
+  bool encoder_found() {
+    return chosen_encoder != nullptr;
+  }
+
   int probe_encoders() {
+    // duoshine: a launch and the wait for Gaming Mode may both want to look
+    static std::mutex one_at_a_time;
+    std::lock_guard one {one_at_a_time};
+
     probing = true;
     auto probing_guard = util::fail_guard([] {
       probing = false;
