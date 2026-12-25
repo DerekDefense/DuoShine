@@ -5,7 +5,7 @@ concurrency: { group: steamos-main, cancel-in-progress: true }
 permissions: { contents: read, actions: read }
 jobs:
   starts:
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -16,6 +16,8 @@ jobs:
       - run: |
           mkdir -p trial/package; tar -xzf duoshine-steamos/duoshine-steamos.tar.gz -C trial/package; cp duoshine-gamescope/test/gamescope trial/; chmod +x trial/gamescope
           sudo sysctl -q -w kernel.core_pattern=/tmp/core.%p
-          docker run --rm --privileged --hostname gaming-pc -v "$PWD:/w:ro" archlinux:latest bash -c '
-            pacman -Syu --noconfirm --needed gamescope pipewire pipewire-pulse wireplumber dbus avahi vulkan-swrast mesa seatd xorg-xwayland python ffmpeg curl opus expat openssl inetutils which procps-ng iproute2 gdb >/dev/null 2>&1
-            timeout 900 bash /w/scripts/duoshine/starts_once.sh 60'
+          docker run --name prepared archlinux:latest pacman -Syu --noconfirm --needed gamescope pipewire pipewire-pulse wireplumber dbus avahi vulkan-swrast mesa seatd xorg-xwayland python ffmpeg curl opus expat openssl inetutils which procps-ng iproute2 tcpdump gdb >/dev/null 2>&1
+          docker commit prepared trial >/dev/null; docker network create duo >/dev/null
+          for i in $(seq 15); do for way in old new; do
+            timeout 100 docker run --rm --privileged --hostname gaming-pc --network duo -v "$PWD:/w:ro" trial bash /w/scripts/duoshine/starts_once.sh $way 2>&1 | grep -vE "^$" || true
+          done; done | tee all; echo "MEASURED: old fine $(grep -c 'FINE old' all), ended $(grep -c 'ENDED old' all); new fine $(grep -c 'FINE new' all), ended $(grep -c 'ENDED new' all)"
