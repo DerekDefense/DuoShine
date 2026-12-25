@@ -1,6 +1,7 @@
 <#
-Tries DuoShine's installer on a Windows that nobody needs afterwards, such as GitHub's: over the official Sunshine it is based
-on or without one, then uninstalls it, lists what is left, and goes back to the official Sunshine. No driver is installed and
+Tries DuoShine's installer on a Windows that nobody needs afterwards, such as GitHub's: without Sunshine, over the official
+.exe it is based on, or after uninstalling the official .msi, as Sunshine's own guide asks between two kinds of installer. Then
+it uninstalls DuoShine, lists what is left, and goes back to the official Sunshine. No driver is installed and
 nothing is streamed. As administrator:   try_windows.ps1 -Installer duoshine-windows-installer.exe -Before none|exe|msi
 #>
 param([Parameter(Mandatory)][string]$Installer, [ValidateSet('none', 'exe', 'msi')][string]$Before = 'none')
@@ -51,7 +52,8 @@ function Listing([string]$when) {
     $files = @(Get-ChildItem $at -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($at.Length + 1) })
     Say "      folder:      $(if (-not (Test-Path $at)) { 'none' } elseif ($files.Count -gt 25) { "$($files.Count) files" } else { "$($files.Count) files: $($files -join ', ')" })"
     Say "      firewall:    $(@(Get-NetFirewallRule -DisplayName *Sunshine*, *DuoShine* -ErrorAction SilentlyContinue).Count) rules"
-    Say "      PATH:        $((([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';') -match 'Sunshine') -join ', ')"
+    $path = (Get-Item 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+    Say "      PATH:        $(($path -split ';').Count) entries, Sunshine's: $((($path -split ';') -match 'Sunshine') -join ', '). It ends in: $($path.Substring([Math]::Max(0, $path.Length - 40)))"
     Say "      drivers:     $((Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object FriendlyName -match 'ViGEm|Virtual Gamepad|Virtual Display').FriendlyName -join ', ')"
     Say "      apps list:   $((Entries | ForEach-Object { "$($_.DisplayName) $($_.DisplayVersion) by $($_.Publisher)" }) -join '; ')"
     Say "      start menu:  $((Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter *.lnk | Where-Object FullName -match 'Sunshine|LizardByte|DuoShine').Name -join ', ')"
@@ -63,12 +65,19 @@ function Set-Mine {
     Start-Service SunshineService
 }
 
+$kept = { (Get-Content "$at\config\sunshine.conf" -Raw) -match 'My PC' -and (Test-Path "$at\config\sunshine_state.json") }
 Say "== Windows $([Environment]::OSVersion.Version), before DuoShine: $Before"
 Listing 'to begin with'
 if ($Before -ne 'none') {
     Official $Before; Runs "Sunshine $release"
     Set-Mine; Runs 'set up'; Kept 'set up'
     Listing 'with Sunshine'
+}
+if ($Before -eq 'msi') {
+    Say '== Sunshine uninstalled'
+    Run msiexec.exe "/x `"$env:RUNNER_TEMP\Sunshine-official.msi`" /qn /norestart"
+    Check 'the settings and the password are kept' $kept
+    Listing 'what is left of Sunshine'
 }
 Say '== DuoShine'
 Run $Installer '/S'; Runs 'DuoShine'
@@ -85,13 +94,16 @@ Run $uninstaller "/S _?=$at"
 Check 'no service, no firewall rule and nothing in PATH is left' {
     -not (Get-Service SunshineService -ErrorAction SilentlyContinue) -and -not (Get-NetFirewallRule -DisplayName Sunshine -ErrorAction SilentlyContinue) -and
     [Environment]::GetEnvironmentVariable('Path', 'Machine') -notmatch 'Sunshine' }
-Check 'the settings and the password are kept' { (Get-Content "$at\config\sunshine.conf" -Raw) -match 'My PC' -and (Test-Path "$at\config\sunshine_state.json") }
+Check 'the settings and the password are kept' $kept
 Listing 'what is left'
 
 $again = if ($Before -eq 'none') { 'exe' } else { $Before }
 Say "== back to Sunshine $release"
 Official $again; Runs "Sunshine $release again"; Kept 'Sunshine again'
 Listing 'at the end'
+Write-Host '-- what the setup scripts said about PATH'
+Get-ChildItem "$env:TEMP\Sunshine\logs", "$env:windir\Temp\Sunshine\logs" -Recurse -Filter *.log -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | ForEach-Object {
+    Write-Host "$($_.Directory.Name) $($_.Name)"; Select-String -Path $_ -Pattern 'path|syntax|unexpected' | ForEach-Object { $l = $_.Line; Write-Host "   $($l.Substring(0, [Math]::Min(90, $l.Length))) ... $($l.Substring([Math]::Max(0, $l.Length - 60)))" } }
 Say "$script:wrong wrong"
 if ($env:GITHUB_STEP_SUMMARY) { @("### Before DuoShine: $Before", '```') + $lines + '```' | Add-Content $env:GITHUB_STEP_SUMMARY }
 exit [int]($script:wrong -gt 0)
