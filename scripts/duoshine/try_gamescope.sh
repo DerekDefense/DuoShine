@@ -52,11 +52,18 @@ alive "after folding"
 if [[ -e /dev/uinput ]]; then
 	echo "== mouse and controller"; pkill ffplay; sleep 1
 	DISPLAY=:1 stdbuf -oL xev -geometry 1336x940 >/tmp/xev.log 2>&1 & sleep 2; : >/tmp/xev.log
-	(sleep 4; for e in /dev/input/event*; do printf '%s: %s\n' "$e" "$(cat /sys/class/input/"${e##*/}"/device/name)"; done >/tmp/devices) &
+	# The device connects its controller three seconds into the game and stays for about as long. When that is depends on how
+	# quickly the game started, so this looks until the controller is there, and gives up once the device has left.
+	pad="Sunshine.*(pad|controller|dualsense|xbox)" began=$EPOCHREALTIME; rm -f /tmp/left /tmp/came
+	(until [[ -e /tmp/left ]]; do
+		for e in /sys/class/input/event*; do printf '/dev/input/%s: %s\n' "${e##*/}" "$(cat "$e/device/name" 2>/dev/null)"; done >/tmp/devices
+		grep -qiE "$pad" /tmp/devices && echo "$EPOCHREALTIME" >/tmp/came && break; sleep 0.2
+	done) & looking=$!
 	timeout 60 "$probe" play 127.0.0.1 game=Desktop codec=hevc speed=30 screen=1336x940 megabits=20 seconds=3 touch=yes | tail -3
-	cat /tmp/devices
+	touch /tmp/left; wait $looking
+	cat /tmp/devices; [[ ! -e /tmp/came ]] || awk -v a="$began" -v b="$(</tmp/came)" 'BEGIN {printf "the controller came after %.1f s\n", b - a}'
 	for what in MotionNotify ButtonPress; do echo "$what in the game: $(grep -c $what /tmp/xev.log)"; grep -q $what /tmp/xev.log || fine=; done
-	grep -qiE "Sunshine.*(pad|controller|dualsense|xbox)" /tmp/devices || { echo "no controller"; fine=; }
+	grep -qiE "$pad" /tmp/devices || { echo "!! no controller all the while"; grep -aiE 'gamepad|uinput|uhid' /tmp/sunshine.log | tail -5 | cut -c1-200; fine=; }
 	grep -iE "seat|libinput|device" /tmp/gamescope.log | tail -20 | cut -c1-200
 fi
 alive "after mouse and controller"
