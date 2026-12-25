@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 jobs:
-  # Gamescope with DuoShine's patch, for `duoshine screen`. Built with Arch as it was in December 2025: older than SteamOS 3.10's, and just new enough for Gamescope.
+  # Gamescope with DuoShine's patch, for `duoshine screen`. Built with Arch as it was in January 2026: older than SteamOS 3.10's, and just new enough for Gamescope.
   own-gamescope:
     runs-on: ubuntu-24.04
     container:
@@ -25,8 +25,8 @@ jobs:
     steps:
       - run: |
           pacman-key --init && pacman-key --populate && pacman -Sy --noconfirm --needed archlinux-keyring git arch-install-scripts >/dev/null
-          printf '%s\n' '[options]' 'Architecture = auto' 'DisableDownloadTimeout' 'ParallelDownloads = 3' 'SigLevel = Required DatabaseOptional' '[core]' 'Server = https://archive.archlinux.org/repos/2025/12/01/$repo/os/$arch' \
-            '[extra]' 'Server = https://archive.archlinux.org/repos/2025/12/01/$repo/os/$arch' >/tmp/then.conf
+          printf '%s\n' '[options]' 'Architecture = auto' 'DisableDownloadTimeout' 'ParallelDownloads = 3' 'SigLevel = Required DatabaseOptional' '[core]' 'Server = https://archive.archlinux.org/repos/2026/01/12/$repo/os/$arch' \
+            '[extra]' 'Server = https://archive.archlinux.org/repos/2026/01/12/$repo/os/$arch' >/tmp/then.conf
           mkdir -p /then /tmp/packages; sed -i '1a CacheDir = /tmp/packages' /tmp/then.conf
           for try in 1 2 3 4 5; do pacstrap -c -C /tmp/then.conf -G -M /then base-devel git meson ninja glslang vulkan-headers vulkan-icd-loader benchmark glm stb hwdata \
             pipewire wayland wayland-protocols libdrm libcap libinput libavif libdecor libxkbcommon libei luajit seatd pixman lcms2 python cmake xorg-xwayland \
