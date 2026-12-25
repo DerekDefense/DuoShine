@@ -41,7 +41,8 @@ printf '#!/bin/bash\nexec sleep 1000\n' >/tmp/bin/steam
 for f in logger kwriteconfig6 dbus-update-activation-environment; do printf '#!/bin/bash\nexit 0\n' >/tmp/bin/$f; done
 chmod +x /tmp/bin/* "$to/gamescope/gamescope" "$to/gamescope/path/gamescope"
 
-/usr/lib/systemd/systemd --user >/tmp/manager.log 2>&1 & manager=$!; sleep 3
+# Without whatever else this PC starts for its user
+/usr/lib/systemd/systemd --user --unit=basic.target >/tmp/manager.log 2>&1 & manager=$!; sleep 3
 systemctl --user set-environment PATH="$PATH" DUOSHINE_TRIAL=6
 login_screen() { while :; do start-gamescope-session >>/tmp/session.log 2>&1; [[ -e /tmp/desktop ]] && exit; sleep 0.5; done; }
 screen() { bash "$to/bin/duoshine-screen" "$@"; }
@@ -54,7 +55,7 @@ is() { # what, wanted, seconds to wait
 check() { if eval "$2"; then echo "ok    $1"; else echo "WRONG $1"; fails=$((fails + 1)); fi; }
 
 login_screen & login=$!; is "a normal start" STOCK
-if ((fails)); then echo "Nothing starts here, so there is nothing to try."; tail -15 /tmp/manager.log; tail -5 /tmp/session.log; systemctl --user --no-pager status 2>&1 | head -5; exit 1; fi
+if ((fails)); then echo "Nothing starts here, so there is nothing to try."; tail -15 /tmp/manager.log; tail -5 /tmp/session.log; systemctl --user --no-pager list-jobs 2>&1 | head; exit 1; fi
 check "SteamOS refuses a restart of its session by hand" '! systemctl --user restart gamescope-session.service 2>/dev/null'
 older; screen on 1336x940@120; is "after 'on'" OWN
 check "it was given the made-up screen and SteamOS's own words" 'grep -q "OWN .*--xwayland-count 2.*--backend headless -W 1336 -H 940 -r 120 --hdr-enabled" /tmp/ran'
