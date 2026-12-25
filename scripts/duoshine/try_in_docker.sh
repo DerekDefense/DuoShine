@@ -8,5 +8,5 @@ sudo modprobe uinput
 # So that no outgoing connection of this machine happens to sit on one of DuoShine's ports
 sudo sysctl -q -w net.ipv4.ip_local_reserved_ports=47984-48010
 docker run --rm --privileged --network host -v /dev:/dev -v /run/udev:/run/udev:ro -v "$PWD:/w" -w /w archlinux:latest bash -c '
-	pacman -Syu --noconfirm --needed gcc pkgconf gamescope pipewire pipewire-pulse wireplumber dbus vulkan-swrast mesa mesa-utils seatd xorg-xwininfo xorg-xev xorg-xwayland python ffmpeg curl opus expat openssl inetutils which procps-ng >/dev/null
+	pacman -Syu --noconfirm --needed gamescope pipewire pipewire-pulse wireplumber dbus vulkan-swrast mesa mesa-utils seatd xorg-xwininfo xorg-xev xorg-xwayland python ffmpeg curl opus expat openssl inetutils which procps-ng >/dev/null
 	GAMESCOPE=$PWD/trial/gamescope bash scripts/duoshine/try_gamescope.sh trial/package trial/probe'

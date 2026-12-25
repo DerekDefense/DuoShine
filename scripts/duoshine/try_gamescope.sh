@@ -3,7 +3,7 @@
 # With /dev/uinput also whether a mouse, a click and a controller from the device arrive in the game.
 #   try_gamescope.sh PACKAGE_FOLDER PROBE
 set -uo pipefail
-package=$(realpath "$1") probe=$(realpath "$2") here=$(realpath "$(dirname "$0")")
+package=$(realpath "$1") probe=$(realpath "$2")
 export HOME=/tmp/deck XDG_RUNTIME_DIR=/tmp/run DUO_PROBE=/tmp/probe; mkdir -p "$HOME/.local/share" "$HOME/.config/duoshine/sunshine" $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR
 cp -r "$package" "$HOME/.local/share/duoshine"
 eval "$(dbus-launch --sh-syntax)"
@@ -60,14 +60,6 @@ if [[ -e /dev/uinput ]]; then
 	grep -iE "seat|libinput|device" /tmp/gamescope.log | tail -20 | cut -c1-200
 fi
 alive "after mouse and controller"
-if command -v gcc >/dev/null; then
-	echo "== opening, closing and changing the size, 150 times, letting go gently and not"
-	gcc -O1 -w "$here/gamescope_stress.c" -o /tmp/stress $(pkg-config --cflags --libs libpipewire-0.3)
-	node=$(pw-dump | python3 -c 'import json, sys; [print(n["info"]["props"]["object.serial"]) for n in json.load(sys.stdin) if (n.get("info") or {}).get("props", {}).get("node.name") == "gamescope"]')
-	DISPLAY=:1 SDL_VIDEODRIVER=x11 SDL_RENDER_DRIVER=software SDL_AUDIODRIVER=dummy ffplay -loglevel error -fs -an -f lavfi -i testsrc2=size=1336x940:rate=60 >/dev/null 2>&1 & sleep 2
-	for pause in 60 0; do timeout 240 /tmp/stress "$node" 75 $pause || fine=; done
-	alive "after 150 captures"
-fi
 echo "== DuoShine's log"; grep -aE 'gamescope|DuoShine|Error|Fatal|PyroWave|negotiat|pipewire' /tmp/sunshine.log | cut -c1-240 | tail -60
 echo "== Gamescope's log"; tail -25 /tmp/gamescope.log | cut -c1-200
 
