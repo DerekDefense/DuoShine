@@ -1,16 +1,32 @@
 #!/bin/bash
-# Stands in for `gamescope` in Gaming Mode's session, only after `duoshine screen on`. Adds the made-up screen to whatever the
-# session asks for. If ours can't start, SteamOS's own is started just as if this file weren't there.
+# Stands in for `gamescope` in Gaming Mode's session, only after `duoshine screen on`, and adds the made-up screen to whatever
+# the session asks for.
+#
+# SteamOS gives Gamescope five seconds to answer and then ends the whole session, this file included. So nothing here waits to
+# see how it goes. Instead, each start leaves a mark that is only taken away after a minute of running with Steam. A start that
+# finds the mark knows that the last one failed, turns the switch off and starts SteamOS's own.
 own=$HOME/.local/share/duoshine/gamescope/gamescope flag=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/duoshine-screen
-if [[ -f $flag && ${DUOSHINE_SCREEN:-} =~ ^([0-9]+)x([0-9]+)@([0-9]+)$ ]]; then
+if [[ -f $flag && $(<"$flag") =~ ^([0-9]+)x([0-9]+)@([0-9]+)$ ]]; then
 	extra=(--backend headless -W "${BASH_REMATCH[1]}" -H "${BASH_REMATCH[2]}" -r "${BASH_REMATCH[3]}" --hdr-enabled)
-	words=() done=
-	for word in "$@"; do [[ $word == -- && -z $done ]] && { words+=("${extra[@]}"); done=1; }; words+=("$word"); done
-	[[ -n $done ]] || words+=("${extra[@]}")
-	begun=$SECONDS; touch "$flag.up"
-	"$own" "${words[@]}"; code=$?
-	(( SECONDS - begun > 8 )) && exit $code
-	rm -f "$flag" "$flag.up"
+	now=$(date +%s)
+	starts=$(awk -v since=$((now - 900)) '$1 > since' "$flag.starts" 2>/dev/null | wc -l)
+	why=
+	[[ ! -e $flag.trial ]] || why="It went back to the TV by itself: DuoShine's Gamescope ended within a minute."
+	((starts < 6)) || why="It went back to the TV by itself: DuoShine's Gamescope started six times in a quarter of an hour."
+	[[ -x $own ]] || why="It went back to the TV by itself: DuoShine's Gamescope is gone."
+	if [[ -n $why ]]; then
+		rm -f "$flag" "$flag.trial" "$flag.starts"; echo "$why" >"$flag.why"
+	elif echo "$now" >>"$flag.starts" && : >"$flag.trial"; then
+		words=() done=
+		for word in "$@"; do [[ $word == -- && -z $done ]] && { words+=("${extra[@]}"); done=1; }; words+=("$word"); done
+		[[ -n $done ]] || words+=("${extra[@]}")
+		# The number of this process stays the same when it becomes Gamescope.
+		(sleep "${DUOSHINE_TRIAL:-60}"; kill -0 $$ 2>/dev/null && systemctl --user is-active --quiet steam-launcher.service && rm -f "$flag.trial") &
+		shopt -s execfail
+		# HDR up to 1000 nits, and mouse and keyboard through the login session, whether or not there are any yet.
+		DUOSHINE_HDR=1000 DUOSHINE_INPUT=1 WLR_LIBINPUT_NO_DEVICES=1 exec "$own" "${words[@]}"
+		rm -f "$flag" "$flag.trial"
+	fi
 fi
-PATH=${PATH//$HOME\/.local\/share\/duoshine\/gamescope\/path:/}
+PATH=${PATH//"$HOME/.local/share/duoshine/gamescope/path:"/}
 exec gamescope "$@"

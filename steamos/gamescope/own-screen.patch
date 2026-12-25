@@ -220,3 +220,35 @@ index 0a5d746..c2b7a79 100644
  
  	if ( statsThreadRun == true )
  	{
+diff --git a/src/wlserver.cpp b/src/wlserver.cpp
+index 8bc0b6c..5019af3 100644
+--- a/src/wlserver.cpp
++++ b/src/wlserver.cpp
+@@ -2045,10 +2045,17 @@ static bool wlsession_create( void ) {
+ 	wlserver_set_output_info( &output_info );
+ 
+ #if HAVE_SESSION
+-	if ( !GetBackend()->IsSessionBased() )
++	// The headless screen gets its mouse and keyboard the way a real one does, through the login session. Without them it still works.
++	const bool bInputOnly = !GetBackend()->IsSessionBased() && getenv( "DUOSHINE_INPUT" );
++	if ( !GetBackend()->IsSessionBased() && !bInputOnly )
+ 		return true;
+ 
+ 	wlserver.wlr.session = wlr_session_create( wlserver.event_loop );
++	if ( wlserver.wlr.session == nullptr && bInputOnly )
++	{
++		wl_log.errorf( "Failed to create session, so there is no mouse or keyboard" );
++		return true;
++	}
+ 	if ( wlserver.wlr.session == nullptr )
+ 	{
+ 		wl_log.errorf( "Failed to create session" );
+@@ -2913,7 +2920,7 @@ static bool wlserver_create( void ) {
+ 
+ 	wl_signal_add( &wlserver.wlr.multi_backend->events.new_input, &new_input_listener );
+ 
+-	if ( GetBackend()->IsSessionBased() )
++	if ( wlserver.wlr.session )
+ 	{
+ #if HAVE_DRM
+ 		wlserver.wlr.libinput_backend = wlr_libinput_backend_create( wlserver.wlr.session );
