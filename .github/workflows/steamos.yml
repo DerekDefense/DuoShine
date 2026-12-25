@@ -1,30 +1,66 @@
 name: SteamOS
 
-# Builds DuoShine for SteamOS, tries it with a real Gamescope, and offers the result for `steamos/install.sh`.
+# Builds DuoShine for SteamOS, with its own Gamescope, and tries it with a real one. It changes nothing that people install:
+# publishing is release.yml's work, which calls this one first.
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "docs/**", "windows/**", "steamos/gamescope/**", "scripts/duoshine/build_gamescope.sh", ".github/workflows/gamescope.yml", ".github/workflows/windows.yml"]
+    paths-ignore: ["**.md", "docs/**", "windows/**", ".github/workflows/windows.yml", ".github/workflows/sunshine.yml"]
   workflow_dispatch:
+    inputs:
+      measure:
+        description: "Also play 60 games with 6 folds each on a Gamescope like SteamOS's, and count what ended"
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      version: { type: string, required: true }
 
 concurrency:
-  group: steamos
+  group: steamos-${{ inputs.version || 'main' }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  # Gamescope with DuoShine's patch, for `duoshine screen`. Built with Arch as it was in January 2026: older than SteamOS 3.10's, and just new enough for Gamescope.
+  own-gamescope:
+    runs-on: ubuntu-24.04
+    container:
+      image: archlinux:latest
+      options: --privileged
+    timeout-minutes: 30
+    steps:
+      - run: |
+          pacman-key --init && pacman-key --populate && pacman -Sy --noconfirm --needed archlinux-keyring git arch-install-scripts >/dev/null
+          printf '%s\n' '[options]' 'Architecture = auto' 'DisableDownloadTimeout' 'ParallelDownloads = 3' 'SigLevel = Required DatabaseOptional' '[core]' 'Server = https://archive.archlinux.org/repos/2026/01/12/$repo/os/$arch' \
+            '[extra]' 'Server = https://archive.archlinux.org/repos/2026/01/12/$repo/os/$arch' >/tmp/then.conf
+          mkdir -p /then /tmp/packages; sed -i '1a CacheDir = /tmp/packages' /tmp/then.conf
+          for try in 1 2 3 4 5; do pacstrap -c -C /tmp/then.conf -G -M /then base-devel git meson ninja glslang vulkan-headers vulkan-icd-loader benchmark glm stb hwdata \
+            pipewire wayland wayland-protocols libdrm libcap libinput libavif libdecor libxkbcommon libei luajit seatd pixman lcms2 python cmake xorg-xwayland \
+            libxdamage libxcomposite libxcursor libxrender libxext libxfixes libxxf86vm libxtst libxres libxmu libxi xcb-util-wm xcb-util-errors xcb-util-renderutil >/tmp/then.log 2>&1 && break; tail -4 /tmp/then.log; [ $try != 5 ]; done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - run: |
+          cp -r . /then/duoshine && cp /etc/resolv.conf /then/etc/ && arch-chroot /then /usr/bin/env HOME=/root LC_ALL=C.UTF-8 /bin/bash -c 'set -e; cd /duoshine && git config --global --add safe.directory "*" && scripts/duoshine/build_gamescope.sh /duoshine/out'
+          mkdir -p out && cp -r /then/duoshine/out/{duoshine-gamescope.tar.gz,test,ordinary} out/
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: { name: duoshine-gamescope, path: out/ }
+
   build:
+    needs: own-gamescope
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           submodules: recursive
           fetch-depth: 1
-      - uses: actions/cache@v5
+      # A release is built from nothing, so that nothing left over from another run can get into it.
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: ${{ !inputs.version }}
         with:
           path: ~/.cache/ccache
           key: ccache-${{ github.sha }}
@@ -38,20 +74,56 @@ jobs:
           # GitHub's machine comes with libraries that can be weeks old, and DuoShine takes some along. build_steamos.sh checks this.
           apt list --upgradable 2>/dev/null | sed -n 's|^\(lib[^/]*\)/.*|\1|p' | sudo xargs -r apt-get install -y -qq --only-upgrade >/dev/null
       - run: "[ ! -f decky/build.sh ] || bash decky/build.sh"
-      - run: scripts/duoshine/build_steamos.sh out
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with: { name: duoshine-gamescope, path: gamescope }
+      - run: scripts/duoshine/build_steamos.sh out gamescope/duoshine-gamescope.tar.gz
         env:
+          DUOSHINE_VERSION: ${{ inputs.version }}
           CMAKE_ARGS: -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: duoshine-steamos
-          path: out/duoshine-steamos.tar.gz*
+          path: out/duoshine-steamos.tar.gz
+
+  # Sunshine's own tests, those of its security fixes among them.
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          submodules: recursive
+          fetch-depth: 1
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: ${{ !inputs.version }}
+        with:
+          path: ~/.cache/ccache
+          key: ccache-tests-${{ github.sha }}
+          restore-keys: ccache-tests-
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-14 g++-14 ccache cmake ninja-build patchelf glslang-tools npm python3-jinja2 python3-setuptools zip \
+            libcap-dev libcurl4-openssl-dev libdrm-dev libevdev-dev libgbm-dev libminiupnpc-dev libnuma-dev libopus-dev libpipewire-0.3-dev libpulse-dev \
+            libssl-dev libsystemd-dev libudev-dev libva-dev libvulkan-dev libwayland-dev libx11-dev libxcb-shm0-dev libxcb-xfixes0-dev libxcb1-dev \
+            libxfixes-dev libxrandr-dev libxtst-dev libglib2.0-dev libegl-dev
+          sudo apt-get install -y -qq xvfb pulseaudio
+          export CC=gcc-14 CXX=g++-14
+          cmake -B build-tests -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTS=ON -DBUILD_DOCS=OFF -DSUNSHINE_ENABLE_CUDA=OFF -DSUNSHINE_ENABLE_TRAY=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache >/dev/null && ninja -C build-tests test_sunshine | tail -1
+      # With a screen and a sound card that exist only for this
+      - run: |
+          pulseaudio --start --exit-idle-time=-1 --load="module-null-sink sink_name=out"
+          Xvfb :77 -screen 0 1280x720x24 >/dev/null 2>&1 & sleep 1
+          cd build-tests/tests; code=0; DISPLAY=:77 ./test_sunshine >tests.log 2>&1 || code=$?
+          grep -E '^\[ +(OK|FAILED|SKIPPED|PASSED) +\]|tests ran' tests.log | cut -c1-160; [ $code = 0 ] || grep -B3 -A15 ': Failure' tests.log | cut -c1-300 | head -80; exit $code
 
   probe:
     runs-on: ubuntu-24.04
     container: swift:6.4.4-noble
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: DerekDefense/DuoLight
           ref: claude/epic-dijkstra-1udm7k
@@ -59,7 +131,7 @@ jobs:
       - run: |
           apt-get update -qq && apt-get install -y -qq libssl-dev libexpat1-dev libopus-dev >/dev/null
           cd Kit && swift build -c release --static-swift-stdlib --product duo-probe && cp .build/release/duo-probe ..
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with: { name: duo-probe, path: duo-probe }
 
   gamescope:
@@ -67,37 +139,48 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
-      - uses: actions/download-artifact@v6
-      - run: |
-          curl -fsSL -o gamescope https://github.com/$GITHUB_REPOSITORY/releases/download/parts/gamescope-in-software || { echo "Run the Gamescope workflow first"; exit 1; }
-          bash scripts/duoshine/try_in_docker.sh duoshine-steamos/duoshine-steamos.tar.gz duo-probe/duo-probe gamescope
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+      # One that runs without a graphics card stands in for it
+      - run: bash scripts/duoshine/try_in_docker.sh duoshine-steamos/duoshine-steamos.tar.gz duo-probe/duo-probe duoshine-gamescope/test/gamescope
+
+  # Whom does it talk to, idle, while pairing and while playing? The answer is in the run's summary.
+  traffic:
+    needs: [build, probe]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+      - run: scripts/duoshine/record_traffic.sh duoshine-steamos/duoshine-steamos.tar.gz duo-probe/duo-probe duoshine-gamescope/test/gamescope traffic
 
   # `duoshine screen` with SteamOS's own session, whose newest files are public. If Valve changes it, this is where it shows.
   session:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
       - run: |
           git clone -q --depth 1 -b jupiter-main/gamescope https://github.com/Jovian-Experiments/pkgbuilds-mirror "$RUNNER_TEMP/valve"
           docker run --rm --privileged -v "$PWD:/w:ro" -v "$RUNNER_TEMP/valve:/valve:ro" ubuntu:24.04 bash -c '
             apt-get update -qq && apt-get install -y -qq systemd dbus dbus-user-session python3 curl gawk procps >/dev/null 2>&1; /w/scripts/duoshine/try_session.sh /valve'
 
-  # `latest` is what the owner installs, so only what passed both trials gets there.
-  offer:
-    needs: [build, gamescope, session]
+  # Does DuoShine end an ordinary Gamescope, one without DuoShine's own lock, as SteamOS has it? By hand, because it takes an hour.
+  measure:
+    if: ${{ inputs.measure }}
+    needs: [build, probe]
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
+    timeout-minutes: 90
     steps:
-      - uses: actions/download-artifact@v6
-        with: { name: duoshine-steamos }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
       - run: |
-          gh release view latest -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-            gh release create latest -R "$GITHUB_REPOSITORY" --prerelease --title "Newest build" --notes "Made from the newest main. Install it with steamos/install.sh, as the README says."
-          gh release upload latest -R "$GITHUB_REPOSITORY" --clobber duoshine-steamos.tar.gz duoshine-steamos.tar.gz.sha256
-        env:
-          GH_TOKEN: ${{ github.token }}
+          mkdir package && tar -xzf duoshine-steamos/duoshine-steamos.tar.gz -C package; mv duo-probe/duo-probe probe; mv duoshine-gamescope/ordinary/gamescope gamescope; chmod +x probe gamescope
+          sudo sysctl -q -w net.ipv4.ip_local_reserved_ports=47984-48010
+          docker run --rm --privileged -v "$PWD:/w" -w /w archlinux:latest bash -c '
+            pacman -Syu --noconfirm --needed gamescope pipewire pipewire-pulse wireplumber dbus vulkan-swrast mesa xorg-xwayland python ffmpeg curl opus expat openssl inetutils which procps-ng >/dev/null
+            bash scripts/duoshine/measure_folds.sh package probe gamescope 60 6'

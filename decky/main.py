@@ -59,6 +59,6 @@ class Plugin:
         await duoshine("games", "on" if on else "off")
 
     async def own_screen(self, on: bool) -> str:
-        """What went wrong, or nothing. The first time, DuoShine's own Gamescope is fetched, which can take a while."""
+        """What went wrong, or nothing. It can wait a minute for Steam to settle."""
         answer = await duoshine("screen", "on" if on else "off", patience=300)
         return answer.splitlines()[-1] if answer else ""

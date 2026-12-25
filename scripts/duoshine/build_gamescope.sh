@@ -15,7 +15,7 @@ cp "$here/steamos/gamescope/gamescope-on-own-screen" "$out/gamescope/path/gamesc
 cp LICENSE "$out/gamescope/LICENSE"
 ldd "$out/gamescope/gamescope" | awk '{print $1}' | sort | tr '\n' ' '
 
-tar -czf "$out/duoshine-gamescope.tar.gz" -C "$out" gamescope; (cd "$out" && sha256sum duoshine-gamescope.tar.gz >duoshine-gamescope.tar.gz.sha256)
+tar -czf "$out/duoshine-gamescope.tar.gz" -C "$out" gamescope
 
 # The same again for try_gamescope.sh on a PC without a graphics card, where no memory can be shared by the card and nothing
 # says when a picture is ready.

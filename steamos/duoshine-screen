@@ -4,7 +4,7 @@
 #   duoshine screen off         back to the TV
 #   duoshine screen             which of the two it is, and why it went back if it did
 # In Gaming Mode this logs in anew, which SteamOS does by itself in a few seconds. In Desktop Mode it counts from the next
-# time you return to Gaming Mode.
+# time you return to Gaming Mode. It uses the Gamescope that came with this DuoShine and fetches nothing.
 #
 # How it can't get stuck. The switch is a file in /run, which is empty after every start of the PC. Every start of DuoShine's
 # Gamescope is a trial until it has run for a minute; if one ends sooner, for whatever reason, the next login is SteamOS's
@@ -16,20 +16,8 @@ HERE=$HOME/.local/share/duoshine
 SERVICE=gamescope-session.service TARGET=gamescope-session.target
 DROP=$XDG_RUNTIME_DIR/systemd/user/$SERVICE.d
 FLAG=$XDG_RUNTIME_DIR/duoshine-screen
-FROM=${DUOSHINE_GAMESCOPE_FROM:-https://github.com/DerekDefense/DuoShine/releases/download/latest/duoshine-gamescope.tar.gz}
 
 gaming_mode() { systemctl --user is-active --quiet $SERVICE; }
-
-# The newest one, if it can be had. What is there stays if not.
-renew() {
-	local sum new=$HERE/gamescope-new ok=1
-	sum=$(curl -fsSL -m 15 "$FROM.sha256" 2>/dev/null | awk '{print $1}')
-	[[ -n $sum && $sum != "$(cat "$HERE/gamescope/sum" 2>/dev/null)" ]] || return 0
-	mkdir -p "$new" && curl -fL --progress-bar -o "$new/it.tar.gz" "$FROM" && echo "$sum  $new/it.tar.gz" | sha256sum -c --quiet &&
-		tar -xzf "$new/it.tar.gz" -C "$HERE" && echo "$sum" >"$HERE/gamescope/sum" && ok=0
-	rm -f "$new/it.tar.gz"; rmdir "$new" 2>/dev/null
-	return $ok
-}
 
 # SteamOS counts how often Steam stops within a minute of starting, and after three times in a row sets Steam up afresh.
 # So Steam is never stopped before its minute is over.
@@ -59,7 +47,6 @@ on)
 	[[ $size =~ ^[0-9]{3,4}x[0-9]{3,4}@[0-9]{2,3}$ ]] || { echo "The size looks like this: 2670x1878@120"; exit 1; }
 	systemctl --user cat $SERVICE >/dev/null 2>&1 || { echo "Gaming Mode isn't run the way DuoShine knows (no $SERVICE). Nothing was changed."; exit 1; }
 	[[ $(cat /tmp/steamos-short-session-tracker 2>/dev/null | wc -l) -lt 2 ]] || { echo "Steam has just ended early twice. Let it run for a minute first. Nothing was changed."; exit 1; }
-	renew || echo "The newest Gamescope couldn't be fetched."
 	[[ -x $HERE/gamescope/gamescope ]] || { echo "DuoShine's own Gamescope isn't here. Nothing was changed."; exit 1; }
 	"$HERE/gamescope/gamescope" --help >/dev/null 2>&1 || { echo "DuoShine's Gamescope doesn't run on this version of SteamOS. Nothing was changed."; exit 1; }
 	mkdir -p "$DROP"; rm -f "$FLAG".*
@@ -74,7 +61,6 @@ off)
 	if [[ -z $was ]]; then echo "Gaming Mode is on the TV already."
 	elif gaming_mode; then login_anew; else echo "Gaming Mode will be on the TV again."; fi ;;
 state) if [[ -f $FLAG ]]; then cat "$FLAG"; else echo off; fi ;;
-renew) [[ ! -d $HERE/gamescope ]] || renew ;;
 "") if [[ -f $FLAG ]]; then echo "On your device's own screen, $(<"$FLAG")."; else echo "On the TV."; cat "$FLAG.why" 2>/dev/null; fi ;;
 *) sed -n '2,7p' "$0" | sed 's/^# \?//' ;;
 esac

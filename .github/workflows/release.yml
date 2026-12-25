@@ -1,0 +1,87 @@
+name: Release
+
+# Publishes a numbered DuoShine. Only this changes what people install, and only when someone starts it by hand: Actions,
+# Release, Run workflow. A number is used once, and what was published under it stays as it is.
+#
+# It builds `main` from nothing and puts it through every trial. Then it writes the version and the package's checksum into
+# steamos/install.sh, in a commit of its own that carries the version's tag, so that the checksum lies in the source and not
+# beside the download. GitHub signs which commit and which workflow each file came from.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The new number, such as 1.0.1"
+        required: true
+      changes:
+        description: "What is new, in a sentence or two"
+        required: true
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  number:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          [[ $GITHUB_REF == refs/heads/main ]] || { echo "::error::Releases are made from main."; exit 1; }
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::A version looks like this: 1.0.1"; exit 1; }
+          before=$(gh api "repos/$GITHUB_REPOSITORY/tags?per_page=100" -q '.[].name' | sed -nE 's/^v([0-9]+\.[0-9]+\.[0-9]+)$/\1/p')
+          [[ $(printf '%s\n' $before "$VERSION" | sort -V | tail -1) == "$VERSION" ]] && ! grep -qxF "$VERSION" <<<"$before" || { echo "::error::$VERSION isn't newer than what is published:" $before; exit 1; }
+
+  steamos:
+    needs: number
+    uses: ./.github/workflows/steamos.yml
+    with: { version: "${{ inputs.version }}" }
+
+  windows:
+    needs: number
+    uses: ./.github/workflows/windows.yml
+    with: { version: "${{ inputs.version }}" }
+
+  publish:
+    needs: [steamos, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ inputs.version }}
+      CHANGES: ${{ inputs.changes }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with: { name: duoshine-steamos, path: files }
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with: { name: duoshine-windows, path: files }
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with: { subject-path: "files/*" }
+      - run: |
+          sum=$(sha256sum files/duoshine-steamos.tar.gz | cut -d' ' -f1)
+          sed -i -E "s/^VERSION=.*/VERSION=$VERSION/; s/^SHA256=.*/SHA256=$sum/" steamos/install.sh
+          sed -i -E "s#(DuoShine/)v[0-9.]+(/steamos/install\.sh)#\1v$VERSION\2#" README.md
+          grep -qx "VERSION=$VERSION" steamos/install.sh && grep -qx "SHA256=$sum" steamos/install.sh && grep -q "DuoShine/v$VERSION/steamos/install.sh" README.md
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "DuoShine $VERSION: the installer names it" steamos/install.sh README.md
+          git tag "v$VERSION" && git push -q origin "v$VERSION"
+          {
+            printf '%s\n\n' "$CHANGES"
+            echo "**SteamOS:** in Desktop Mode, in Konsole:"
+            printf '\n```bash\ncurl -fsSL https://raw.githubusercontent.com/%s/v%s/steamos/install.sh | bash\n```\n\n' "$GITHUB_REPOSITORY" "$VERSION"
+            echo "**Windows:** the installer below. It builds, and nobody has checked it yet."
+            printf '\nBuilt from %s in [this run](%s/%s/actions/runs/%s). To check that a file is what came out of it:\n\n```bash\ngh attestation verify duoshine-steamos.tar.gz --repo %s\n```\n\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_REPOSITORY"
+            echo '```'; (cd files && sha256sum -- *); echo '```'
+          } >notes.md
+          gh release create "v$VERSION" --verify-tag --latest --title "DuoShine $VERSION" --notes-file notes.md files/*
+          git push -q origin HEAD:main || echo "::warning::main has moved on or is protected. Merge the tag v$VERSION into it, so that its README names the new version."

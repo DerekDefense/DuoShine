@@ -1,9 +1,10 @@
 #!/bin/bash
-# Builds DuoShine's package for SteamOS on Ubuntu 24.04, whose C library is older than SteamOS's.   build_steamos.sh OUT
-# Needs what .github/workflows/steamos.yml installs.
+# Builds DuoShine's package for SteamOS on Ubuntu 24.04, whose C library is older than SteamOS's.   build_steamos.sh OUT [GAMESCOPE.tar.gz]
+# With the second, from build_gamescope.sh, DuoShine's own Gamescope goes into the package. DUOSHINE_VERSION is the number of
+# a release; everything else calls itself a test build. Needs what .github/workflows/steamos.yml installs.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-out=$(realpath -m "$1"); mkdir -p "$out"
+out=$(realpath -m "$1") gamescope=${2:+$(realpath "$2")}; mkdir -p "$out"
 export CC=${CC:-gcc-14} CXX=${CXX:-g++-14}
 
 cmake -S . -B build-steamos -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/duoshine -DSUNSHINE_ASSETS_DIR=share/sunshine -DSUNSHINE_ASSETS_DIR_DEF=share/sunshine \
@@ -12,10 +13,10 @@ cmake --build build-steamos
 [[ -f $out/work/build/libpyrowave-shared.so.1 ]] || scripts/duoshine/build_pyrowave.sh "$out/work"
 
 p=$out/package; mkdir -p "$p"/{bin,spare,share}
-cp build-steamos/sunshine "$p/bin/"; strip "$p/bin/sunshine"
-# A program with a special right (the optional HDR step) ignores LD_LIBRARY_PATH, but not a full path written into it.
-patchelf --set-rpath '/home/deck/.local/share/duoshine/lib' "$p/bin/sunshine"
-cp steamos/{duoshine,duoshine-games,duoshine-check,duoshine-extras,duoshine-screen,duoshine-pair} "$p/bin/"
+cp build-steamos/sunshine "$p/bin/"; strip "$p/bin/sunshine"; patchelf --remove-rpath "$p/bin/sunshine"
+echo "${DUOSHINE_VERSION:-test build $(git rev-parse --short=8 HEAD)}" >"$p/share/VERSION"
+[[ -z $gamescope ]] || tar -xzf "$gamescope" -C "$p"
+cp steamos/{duoshine,duoshine-games,duoshine-check,duoshine-extras,duoshine-screen,duoshine-pair,duoshine-update} "$p/bin/"
 cp steamos/duoshine.service "$p/share/"
 DESTDIR=$out/install cmake --install build-steamos >/dev/null
 cp -r "$out/install/duoshine/share/sunshine" "$p/share/"
@@ -42,6 +43,5 @@ old=$(apt list --upgradable 2>/dev/null | sed -n 's|/.*||p' | grep -xFf <(awk '{
 for name in $(readelf -d "$p/bin/sunshine" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do
 	[[ -e $p/spare/$name ]] || grep -qE "$system" <<<"/$name" || { echo "The package lacks $name"; exit 1; }
 done
-tar -czf "$out/duoshine-steamos.tar.gz" -C "$p" bin spare share
-(cd "$out" && sha256sum duoshine-steamos.tar.gz >duoshine-steamos.tar.gz.sha256)
+tar -czf "$out/duoshine-steamos.tar.gz" -C "$p" bin spare share $([[ -z $gamescope ]] || echo gamescope)
 ls -la "$out"/*.tar.gz; ls "$p/spare" | tr '\n' ' '

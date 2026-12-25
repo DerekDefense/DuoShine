@@ -1,0 +1,22 @@
+#!/bin/bash
+# Says which version of DuoShine is the newest, and installs it if you say yes. Only numbered releases count: work in progress
+# in the repository changes nothing here. The installer of that version knows what its package must look like, to the last bit.
+set -uo pipefail
+: "${HOME:?}"
+repository=DerekDefense/DuoShine
+have=$(cat "$HOME/.local/share/duoshine/share/VERSION" 2>/dev/null || echo "an older one without a number")
+# GitHub answers with the address of the newest release, which ends in its number.
+newest=$(curl -fsS -m 20 -o /dev/null -w '%{redirect_url}' "https://github.com/$repository/releases/latest"); newest=${newest##*/tag/v}
+[[ $newest =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "GitHub didn't say which version is the newest. Nothing was changed."; exit 1; }
+if [[ $have =~ ^[0-9.]+$ && $(printf '%s\n' "$have" "$newest" | sort -V | tail -1) == "$have" ]]; then
+	echo "You have DuoShine $have. There is nothing newer."; exit 0
+fi
+echo "You have DuoShine: $have"
+echo "The newest is:     $newest"
+echo "What changed:      https://github.com/$repository/releases/tag/v$newest"
+[[ -t 0 ]] || { echo "Run  duoshine update  in a terminal to install it. Nothing was changed."; exit 0; }
+read -r -p "Install DuoShine $newest now? Whatever is streaming ends. [y/N] " answer
+[[ $answer == [yY]* ]] || { echo "Nothing was changed."; exit 0; }
+installer=$(curl -fsSL -m 60 "https://raw.githubusercontent.com/$repository/v$newest/steamos/install.sh") && [[ $installer == *$'\n'"VERSION=$newest"$'\n'* ]] ||
+	{ echo "The installer of $newest couldn't be fetched, or names another version. Nothing was changed."; exit 1; }
+exec bash -c "$installer"

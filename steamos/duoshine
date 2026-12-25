@@ -9,7 +9,8 @@
 #   duoshine check             what this PC can do, for a report. Changes nothing
 #   duoshine screen on | off   Gaming Mode on a screen made for your device, with HDR (restarts Gaming Mode)
 #   duoshine extras            optional steps that need your password, each explained first
-#   duoshine log | update | uninstall
+#   duoshine update            says which version is the newest, and asks before installing it
+#   duoshine log | version | uninstall
 set -uo pipefail
 : "${HOME:?}"
 HERE=$HOME/.local/share/duoshine
@@ -73,7 +74,8 @@ check)
 	if ! pgrep gamescope >/dev/null && [[ -s $CONFIG/check-in-gaming-mode.txt ]]; then say "" "The last time Gaming Mode ran" "=============================="; cat "$CONFIG/check-in-gaming-mode.txt"; fi ;;
 extras) exec bash "$HERE/bin/duoshine-extras" "${@:2}" ;;
 screen) exec bash "$HERE/bin/duoshine-screen" "${@:2}" ;;
-update) curl -fsSL https://raw.githubusercontent.com/DerekDefense/DuoShine/main/steamos/install.sh | bash && bash "$HERE/bin/duoshine-screen" renew ;;
+version) cat "$HERE/share/VERSION" 2>/dev/null || say "unknown" ;;
+update) exec bash "$HERE/bin/duoshine-update" ;;
 uninstall)
 	[[ ! -f ${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/duoshine-screen ]] || bash "$HERE/bin/duoshine-screen" off
 	systemctl --user disable --now $UNIT 2>/dev/null
@@ -84,5 +86,5 @@ uninstall)
 	else [[ ! -f $HOME/.config/duoshine/sunshine.conf ]] || rm -rf "${HOME:?}/.config/duoshine"; say "Gone, with its pairings and settings."; fi
 	[[ ! -d $HOME/homebrew/plugins/DuoShine ]] || say "The Decky panel is still there. Remove it in Decky's own list, under Plugins."
 	[[ ! -e /etc/udev/rules.d/60-duoshine.rules ]] || say "One optional file is left: sudo rm /etc/udev/rules.d/60-duoshine.rules" ;;
-*) sed -n '2,12p' "$0" | sed 's/^# \?//' ;;
+*) sed -n '2,13p' "$0" | sed 's/^# \?//' ;;
 esac

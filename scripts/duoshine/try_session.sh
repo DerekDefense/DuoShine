@@ -18,9 +18,7 @@ cp /proc/$$/fd/$files/* /tmp/valve/; valve=/tmp/valve
 cp "$valve"/*.service "$valve"/*.target "$units/"
 cp "$valve"/{gamescope-session,steam-launcher,steam-short-session-tracker} /usr/lib/steamos/; cp "$valve/start-gamescope-session" /tmp/bin/; chmod +x /usr/lib/steamos/* /tmp/bin/*
 cp "$here/steamos/duoshine-screen" "$to/bin/"; cp "$here/steamos/gamescope/gamescope-on-own-screen" "$to/gamescope/path/gamescope"
-echo same >"$to/gamescope/sum"
 printf '[Autologin]\nRelogin=true\n' >/etc/sddm.conf.d/zz.conf
-export DUOSHINE_GAMESCOPE_FROM=file:///nowhere
 touch "$HOME/.steam/registry.vdf"
 
 # Stand-ins. Gamescope tells the session its displays through the socket after -R.

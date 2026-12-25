@@ -1,14 +1,17 @@
 name: Windows
 
-# Builds DuoShine for Windows and offers it beside the SteamOS package. SteamOS comes first; this follows the same source.
+# Builds DuoShine for Windows. Changes nothing that people install. SteamOS comes first; this follows the same source.
 on:
   push:
     branches: [main]
     paths: ["src/**", "cmake/**", "CMakeLists.txt", "windows/**", "tools/**", "src_assets/**", ".github/workflows/windows.yml"]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version: { type: string, required: true }
 
 concurrency:
-  group: windows
+  group: windows-${{ inputs.version || 'main' }}
   cancel-in-progress: true
 
 permissions:
@@ -22,11 +25,11 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           submodules: recursive
-      - uses: msys2/setup-msys2@v2
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
         with:
           msystem: ucrt64
           update: true
@@ -40,7 +43,7 @@ jobs:
         run: |
           $errors = $null; [void][Management.Automation.Language.Parser]::ParseFile("$PWD/windows/duoshine-screen.ps1", [ref]$null, [ref]$errors)
           if ($errors) { $errors; exit 1 }
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with: { dotnet-version: 10.x }
       - run: |
           cmake -B build -G Ninja -S . -DBUILD_WERROR=OFF -DBUILD_DOCS=OFF -DBUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Release -DSUNSHINE_ASSETS_DIR=assets \
@@ -49,20 +52,5 @@ jobs:
       - run: |
           cd build && cpack -G NSIS && cd ..
           mkdir -p out && cp build/cpack_artifacts/*.exe out/duoshine-windows-installer.exe && cp windows/duoshine-screen.ps1 out/
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with: { name: duoshine-windows, path: out }
-
-  offer:
-    needs: build
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v6
-        with: { name: duoshine-windows }
-      - run: |
-          gh release view latest -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-            gh release create latest -R "$GITHUB_REPOSITORY" --prerelease --title "Newest build" --notes "Made from the newest main. Install it with steamos/install.sh, as the README says."
-          gh release upload latest -R "$GITHUB_REPOSITORY" --clobber duoshine-windows-installer.exe duoshine-screen.ps1
-        env:
-          GH_TOKEN: ${{ github.token }}

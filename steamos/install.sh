@@ -1,13 +1,19 @@
 #!/bin/bash
 # Installs or updates DuoShine on SteamOS, in the home folder only. No password, nothing outside your home, nothing in the
 # way of Gaming Mode. `duoshine uninstall` takes it all away.
-#   curl -fsSL https://raw.githubusercontent.com/DerekDefense/DuoShine/main/steamos/install.sh | bash
+#
+# It installs exactly one version, the one named here, and only if the package is, to the last bit, the one that was released:
+# its checksum is written down here, in the source, and not beside the download. Both lines are filled in when a version is
+# published (.github/workflows/release.yml). Get this file from the version's own page or from the README, not from `main`.
+VERSION=
+SHA256=
 set -euo pipefail
 : "${HOME:?}"
 main() {
-	local from=${1:-https://github.com/DerekDefense/DuoShine/releases/download/latest/duoshine-steamos.tar.gz}
+	local from=${1:-https://github.com/DerekDefense/DuoShine/releases/download/v$VERSION/duoshine-steamos.tar.gz}   # or a file of your own
 	local to=$HOME/.local/share/duoshine config=$HOME/.config/duoshine
 	[[ $EUID != 0 ]] || { echo "Please run this as your own user, without sudo."; exit 1; }
+	[[ -f $from || -n $VERSION && ${#SHA256} == 64 ]] || { echo "This installer belongs to no released version. The README has the right command."; exit 1; }
 	command -v python3 >/dev/null || { echo "python3 is missing, which SteamOS always has. Is this SteamOS?"; exit 1; }
 
 	if ! systemctl --user is-active --quiet duoshine.service && ss -ltn 2>/dev/null | grep -qE ':(47989|47990)\b'; then
@@ -20,11 +26,10 @@ main() {
 	trap 'rm -rf "${HOME:?}/.local/share/duoshine-new"' EXIT # whatever happens, nothing half done stays behind
 	rm -rf "${HOME:?}/.local/share/duoshine-new"
 	mkdir -p "$work/files"
-	echo "Fetching DuoShine…"
-	if [[ -f $from ]]; then cp "$from" "$work/duoshine.tar.gz"; else
-		curl -fL --progress-bar -o "$work/duoshine.tar.gz" "$from"
-		curl -fsSL -o "$work/sum" "$from.sha256"
-		(cd "$work" && echo "$(awk '{print $1}' sum)  duoshine.tar.gz" | sha256sum -c --quiet) || { echo "The download is damaged. Nothing was changed."; exit 1; }
+	if [[ -f $from ]]; then echo "Installing $from, unchecked, because it is a file of yours."; cp "$from" "$work/duoshine.tar.gz"; else
+		echo "Fetching DuoShine $VERSION…"
+		curl -fL --progress-bar -o "$work/duoshine.tar.gz" "$from" || { echo "DuoShine $VERSION couldn't be fetched. Nothing was changed."; exit 1; }
+		echo "$SHA256  $work/duoshine.tar.gz" | sha256sum -c --quiet >/dev/null 2>&1 || { echo "What was downloaded isn't DuoShine $VERSION as it was released. Nothing was changed."; exit 1; }
 	fi
 	tar -xzf "$work/duoshine.tar.gz" -C "$work/files" 2>/dev/null || { echo "The package can't be read. Nothing was changed."; exit 1; }
 	[[ -x $work/files/bin/sunshine && -x $work/files/bin/duoshine ]] || { echo "The package isn't complete. Nothing was changed."; exit 1; }
@@ -33,15 +38,21 @@ main() {
 	mkdir -p "$to" "$config/sunshine" "$HOME/.config/systemd/user" "$HOME/.local/bin"
 	chmod 700 "$config"
 	local part
-	for part in bin spare share; do # whole folders are swapped, so no file of an old version is left among the new
+	for part in bin spare share gamescope; do # whole folders are swapped, so no file of an old version is left among the new
 		[[ ! -d $to/$part ]] || rm -rf "${HOME:?}/.local/share/duoshine/${part:?}"
-		mv "$work/files/$part" "$to/$part"
+		[[ ! -d $work/files/$part ]] || mv "$work/files/$part" "$to/$part"
 	done
 	ln -sf "$to/bin/duoshine" "$HOME/.local/bin/duoshine"
 	cp "$to/share/duoshine.service" "$HOME/.config/systemd/user/"
 
 	if [[ ! -f $config/sunshine.conf ]]; then
 		printf '%s\n' "sunshine_name = $(uname -n)" 'capture = gamescope' 'upnp = disabled' 'origin_web_ui_allowed = pc' >"$config/sunshine.conf"
+	fi
+	# Until December 2026 `duoshine extras hdr` gave the program a special right. It belonged to the file that has just been
+	# replaced, so it is gone, and with it the way of capturing that needed it.
+	if grep -q '^capture = kms' "$config/sunshine.conf"; then
+		sed -i 's/^capture = kms.*/capture = gamescope/' "$config/sunshine.conf"
+		echo "\`duoshine extras hdr\` is no more, and the special right it gave is taken back. For HDR: duoshine screen on"
 	fi
 	"$to/bin/duoshine" link
 	# For the panel in Gaming Mode; `duoshine web` shows it. Written down only once DuoShine itself has taken it, so that a
@@ -64,7 +75,7 @@ main() {
 		echo; echo "Decky is here. For the DuoShine panel in Quick Access: Decky's settings, Developer, Install Plugin from ZIP File,"
 		echo "then choose $to/share/DuoShine-decky.zip"
 	fi
-	echo; echo "DuoShine is running, and will be at every start. Open DuoLight on your iPhone Duo or iPad: this PC should be there."
+	echo; echo "DuoShine $(cat "$to/share/VERSION") is running, and will be at every start. Open DuoLight on your iPhone Duo or iPad: this PC should be there."
 	echo "To pair:  duoshine pair 1234   (the PIN your device shows)"
 	echo "Everything else:  ~/.local/bin/duoshine"
 }
