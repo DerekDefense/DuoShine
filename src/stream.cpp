@@ -4,9 +4,12 @@
  */
 
 // standard includes
+#include <cstring>
 #include <fstream>
 #include <future>
+#include <optional>
 #include <queue>
+#include <utility>
 
 // lib includes
 #include <boost/endian/arithmetic.hpp>
@@ -481,6 +484,63 @@ namespace stream {
 
   static auto broadcast = safe::make_shared<broadcast_ctx_t>(start_broadcast, end_broadcast);
 
+  /**
+   * @brief Parse a control message from an ENet packet.
+   *
+   * @param packet ENet packet containing the control message type and payload.
+   * @return The message type and payload view, or `std::nullopt` when the packet lacks a complete type.
+   */
+  std::optional<std::pair<std::uint16_t, std::string_view>> parse_control_packet(const ENetPacket &packet) {
+    if (packet.data == nullptr || packet.dataLength < sizeof(std::uint16_t)) {
+      return std::nullopt;
+    }
+
+    std::uint16_t type;
+    std::memcpy(&type, packet.data, sizeof(type));
+
+    return std::pair {
+      type,
+      std::string_view {
+        reinterpret_cast<const char *>(packet.data) + sizeof(type),
+        packet.dataLength - sizeof(type),
+      },
+    };
+  }
+
+  /**
+   * @brief duoshine: Whether a control message is as long as its handler reads.
+   *
+   * @param type The message type.
+   * @param payload What follows the type.
+   * @return `false` for a message that would be read beyond its end.
+   */
+  bool control_message_fits(std::uint16_t type, std::string_view payload) {
+    if (type == packetTypes[IDX_LOSS_STATS]) {
+      return payload.size() >= 4 * sizeof(std::int32_t);
+    }
+    if (type == packetTypes[IDX_INVALIDATE_REF_FRAMES]) {
+      return payload.size() >= 2 * sizeof(std::int64_t);
+    }
+    if (type == packetTypes[IDX_INPUT_DATA]) {
+      std::uint32_t length;
+      if (payload.size() < sizeof(length)) {
+        return false;
+      }
+      std::memcpy(&length, payload.data(), sizeof(length));
+      return util::endian::big(length) <= payload.size() - sizeof(length);
+    }
+    if (type == packetTypes[IDX_ENCRYPTED]) {
+      // The length counts everything after itself: the sequence number, the tag and the message
+      std::uint16_t length;
+      if (payload.size() < sizeof(control_encrypted_t) - sizeof(type)) {
+        return false;
+      }
+      std::memcpy(&length, payload.data(), sizeof(length));
+      return util::endian::little(length) <= payload.size() - sizeof(length);
+    }
+    return true;
+  }
+
   session_t *control_server_t::get_session(const net::peer_t peer, uint32_t connect_data) {
     {
       // Fast path - look up existing session by peer
@@ -560,6 +620,11 @@ namespace stream {
       return;
     }
 
+    if (!control_message_fits(type, payload)) {
+      BOOST_LOG(warning) << "Dropping a control message that is too short: "sv << util::hex(type).to_string_view();
+      return;
+    }
+
     auto cb = _map_type_cb.find(type);
     if (cb == std::end(_map_type_cb)) {
       BOOST_LOG(debug)
@@ -591,11 +656,10 @@ namespace stream {
         case ENET_EVENT_TYPE_RECEIVE:
           {
             net::packet_t packet {event.packet};
-
-            auto type = *(std::uint16_t *) packet->data;
-            std::string_view payload {(char *) packet->data + sizeof(type), packet->dataLength - sizeof(type)};
-
-            call(type, session, payload, false);
+            auto message = parse_control_packet(*packet);
+            if (message) {
+              call(message->first, session, message->second, false);
+            }
           }
           break;
         case ENET_EVENT_TYPE_CONNECT:
@@ -1045,6 +1109,11 @@ namespace stream {
         BOOST_LOG(error) << "Failed to verify tag"sv;
 
         session::stop(*session);
+        return;
+      }
+
+      if (plaintext.size() < sizeof(control_header_v2)) {  // duoshine
+        BOOST_LOG(warning) << "Control: Runt message"sv;
         return;
       }
 
