@@ -34,7 +34,7 @@ jobs:
       - run: |
           [[ $GITHUB_REF == refs/heads/main ]] || { echo "::error::Releases are made from main."; exit 1; }
           [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::A version looks like this: 1.0.1"; exit 1; }
-          before=$(gh api "repos/$GITHUB_REPOSITORY/tags?per_page=100" -q '.[].name' | sed -nE 's/^v([0-9]+\.[0-9]+\.[0-9]+)$/\1/p')
+          before=$(gh api "repos/$GITHUB_REPOSITORY/tags?per_page=100" -q '.[].name' | sed -nE 's/^v([0-9]{1,3}\.[0-9]+\.[0-9]+)$/\1/p') # Sunshine's own tags begin with a year
           [[ $(printf '%s\n' $before "$VERSION" | sort -V | tail -1) == "$VERSION" ]] && ! grep -qxF "$VERSION" <<<"$before" || { echo "::error::$VERSION isn't newer than what is published:" $before; exit 1; }
 
   steamos:
