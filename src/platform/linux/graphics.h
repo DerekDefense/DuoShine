@@ -5,8 +5,10 @@
 #pragma once
 
 // standard includes
+#include <memory>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 // lib includes
 #include <glad/egl.h>
@@ -298,9 +300,16 @@ namespace egl {
           sd.fds[x] = -1;
         }
       }
+      if (memory) {
+        data = nullptr;
+        memory.reset();
+      }
     }
 
     surface_descriptor_t sd;
+
+    // duoshine: what `data` points into, when it isn't the image's own. Keeps a picture whole for as long as anyone looks at it.
+    std::shared_ptr<std::vector<std::uint8_t>> memory;
 
     // Increment sequence when new rgb_t needs to be created
     std::uint64_t sequence;

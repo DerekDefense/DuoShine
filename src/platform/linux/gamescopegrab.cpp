@@ -6,17 +6,24 @@
  * PC's own screen, by setting the mode of the screen Gamescope shows to games. Gamescope offers its picture in the
  * shape of its own output, so the parts beside the game are cut off here.
  *
- * Gamescope as released offers 8-bit SDR only. If it ever offers a 10-bit HDR format, the base class takes it.
+ * Gamescope as released offers 8-bit SDR only. With DuoShine's own patch (steamos/gamescope) it offers HDR10 as well.
  */
 // standard includes
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <tuple>
+#include <utility>
+
+// platform includes
+#include <unistd.h>
 
 // lib includes
 #include <pipewire/pipewire.h>
@@ -25,6 +32,7 @@
 
 // local includes
 #include "pipewire.cpp"
+#include "src/pyrowave_encode.h"
 
 namespace gamescope {
   using namespace std::literals;
@@ -94,102 +102,156 @@ namespace gamescope {
     return search.found;
   }
 
-  /// Talks to Gamescope the way Steam does when a game's resolution is changed: through properties on its X display.
+  /**
+   * @brief Talks to Gamescope the way Steam does when a game's resolution is changed: through properties on its X displays.
+   *
+   * Gaming Mode has two of them: 0 for Steam's own screens and 1 for games. The first takes the orders for both.
+   */
   class control_t {
   public:
     control_t() {
-      // The first of Gamescope's X displays takes the orders. The session says which one it is, otherwise it is :0.
-      for (auto name : {std::getenv("DUOSHINE_GAMESCOPE_DISPLAY"), std::getenv("DISPLAY"), const_cast<char *>(":0"), const_cast<char *>(":1")}) {
-        if (!name || display) {
+      for (auto name : {std::getenv("DISPLAY"), std::getenv("STEAM_GAME_DISPLAY_0"), const_cast<char *>(":0"), const_cast<char *>(":1"), const_cast<char *>(":2"), const_cast<char *>(":3")}) {
+        auto display = name ? XOpenDisplay(name) : nullptr;
+        if (!display) {
           continue;
         }
-        display = XOpenDisplay(name);
-        // Only Gamescope carries this property.
-        if (display && XInternAtom(display, "GAMESCOPE_XWAYLAND_SERVER_ID", True) == None) {
+        // Only Gamescope's displays carry this, and it says which one it is.
+        auto server = property(display, "GAMESCOPE_XWAYLAND_SERVER_ID");
+        if (!server || *server < 0 || *server >= (long) displays.size() || displays[*server]) {
           XCloseDisplay(display);
-          display = nullptr;
+          continue;
         }
+        displays[*server] = display;
       }
     }
 
     ~control_t() {
-      if (display) {
-        XCloseDisplay(display);
+      for (auto display : displays) {
+        if (display) {
+          XCloseDisplay(display);
+        }
       }
     }
 
     control_t(const control_t &) = delete;
 
     explicit operator bool() const {
-      return display != nullptr;
+      return displays[0] != nullptr;
     }
 
-    /// Gives games a screen of this size. Bigger than the PC's own is fine: Gamescope fits it.
-    void set_game_size(int width, int height) const {
-      // Steam's own windows live on the first X display and games on the second. With only one there is no second to change.
+    using size_t = std::pair<int, int>;
+    using sizes_t = std::array<std::optional<size_t>, 2>;
+
+    /// The screens that Steam and games see now.
+    sizes_t sizes() const {
+      sizes_t result;
+      for (std::size_t server = 0; server < displays.size(); ++server) {
+        if (displays[server]) {
+          XWindowAttributes attributes {};
+          XGetWindowAttributes(displays[server], DefaultRootWindow(displays[server]), &attributes);
+          result[server] = size_t {attributes.width, attributes.height};
+        }
+      }
+      return result;
+    }
+
+    /// Gives Steam and games screens of these sizes. Bigger than the PC's own is fine: Gamescope fits them.
+    void set_sizes(const sizes_t &wanted) const {
+      auto now = sizes();
       for (long server : {1L, 0L}) {
-        std::array<long, 4> mode {server, width, height, 1};
-        XChangeProperty(display, DefaultRootWindow(display), XInternAtom(display, "GAMESCOPE_XWAYLAND_MODE_CONTROL", False), XA_CARDINAL, 32, PropModeReplace, reinterpret_cast<unsigned char *>(mode.data()), mode.size());
-        XSync(display, False);
+        if (!wanted[server] || !now[server] || wanted[server] == now[server]) {
+          continue;
+        }
+        std::array<long, 4> mode {server, wanted[server]->first, wanted[server]->second, 1};
+        XChangeProperty(displays[0], DefaultRootWindow(displays[0]), XInternAtom(displays[0], "GAMESCOPE_XWAYLAND_MODE_CONTROL", False), XA_CARDINAL, 32, PropModeReplace, reinterpret_cast<unsigned char *>(mode.data()), mode.size());
+        XSync(displays[0], False);
         // Gamescope reads the property when it is told of the change; a second change too soon would hide the first.
         std::this_thread::sleep_for(30ms);
       }
     }
 
   private:
-    Display *display = nullptr;
+    static std::optional<long> property(Display *display, const char *name) {
+      auto atom = XInternAtom(display, name, True);
+      if (atom == None) {
+        return std::nullopt;
+      }
+      Atom type;
+      int format;
+      unsigned long count = 0;
+      unsigned long left;
+      unsigned char *data = nullptr;
+      std::optional<long> value;
+      if (XGetWindowProperty(display, DefaultRootWindow(display), atom, 0, 1, False, XA_CARDINAL, &type, &format, &count, &left, &data) == Success && data && count && format == 32) {
+        value = *reinterpret_cast<long *>(data);
+      }
+      if (data) {
+        XFree(data);
+      }
+      return value;
+    }
+
+    std::array<Display *, 2> displays {};
   };
 
-  /// What games saw before the first stream, to give back after the last one.
+  /// What Steam and games saw before the first stream, to give back after the last one.
   static std::mutex original_mutex;
-  static std::optional<std::pair<int, int>> original;
+  static std::optional<control_t::sizes_t> original;
 
-  /// The screen games see now, which is the size of the second of Gamescope's X displays.
-  static std::optional<std::pair<int, int>> game_size() {
-    for (auto name : {std::getenv("DUOSHINE_GAMES_DISPLAY"), const_cast<char *>(":1")}) {
-      if (auto display = name ? XOpenDisplay(name) : nullptr) {
-        XWindowAttributes attributes {};
-        XGetWindowAttributes(display, DefaultRootWindow(display), &attributes);
-        XCloseDisplay(display);
-        return std::pair {attributes.width, attributes.height};
-      }
+  /// Where the game is in Gamescope's picture: as large as fits, in the middle.
+  struct part_t {
+    int x, y, width, height;
+  };
+
+  static part_t game_in(int width, int height, int game_width, int game_height) {
+    auto fit = std::min((double) width / game_width, (double) height / game_height);
+    part_t part {};
+    part.width = std::min(width, (int) std::lround(game_width * fit)) & ~1;
+    part.height = std::min(height, (int) std::lround(game_height * fit)) & ~1;
+    // A pixel more or less is only the rounding of the two sizes
+    if (std::abs(part.width - game_width) <= 2 && std::abs(part.height - game_height) <= 2 && game_width <= width && game_height <= height) {
+      part.width = game_width;
+      part.height = game_height;
     }
-    return std::nullopt;
+    part.x = (width - part.width) / 2;
+    part.y = (height - part.height) / 2;
+    return part;
   }
 
-  /**
-   * @brief The size to ask Gamescope's stream for so that the game inside it has exactly the wanted size, and where the game is.
-   * @param output Gamescope's own output.
-   * @param game What the client wants.
-   */
-  struct layout_t {
-    int width, height;
-    int game_x, game_y, game_width, game_height;
-  };
-
-  layout_t lay_out(int output_width, int output_height, int game_width, int game_height) {
-    // Gamescope fits the game into its output, then offers the whole output, no larger than it is.
-    auto fit = std::min((double) output_width / game_width, (double) output_height / game_height);
-    // How much the output has to shrink for the game to come out at its own size.
-    auto shrink = std::min(1.0, 1.0 / fit);
+  /// The size to ask for so that the game in the picture has exactly its own size, on an output of this shape.
+  static std::pair<int, int> ask_for(double shape, int game_width, int game_height) {
     auto even = [](double value) {
-      return ((int) std::ceil(value - 0.001) + 1) & ~1;
+      return ((int) std::ceil(value - 0.01) + 1) & ~1;
     };
-    layout_t l {};
-    l.width = even(output_width * shrink);
-    l.height = even(output_height * shrink);
-    l.game_width = std::min(l.width, (int) std::lround(game_width * fit * shrink) & ~1);
-    l.game_height = std::min(l.height, (int) std::lround(game_height * fit * shrink) & ~1);
-    l.game_x = (l.width - l.game_width) / 2;
-    l.game_y = (l.height - l.game_height) / 2;
-    return l;
+    return shape * game_height >= game_width ? std::pair {even(shape * game_height), game_height} : std::pair {game_width, even(game_width / shape)};
+  }
+
+  /// The shape of Gamescope's output, as last seen.
+  static std::atomic<double> output_shape {16.0 / 9};
+
+  /**
+   * @brief After `duoshine screen on`, Gaming Mode has no TV but a screen made for the client, which can be of any size and speed.
+   * @return Whether that is so.
+   */
+  static bool own_screen(int width, int height, int fps) {
+    auto runtime = std::getenv("XDG_RUNTIME_DIR");
+    if (!runtime || access((std::string {runtime} + "/duoshine-screen").c_str(), F_OK) || access("gamescope/gamescopectl", X_OK)) {
+      return false;
+    }
+    auto command = std::format("env -u LD_LIBRARY_PATH GAMESCOPE_WAYLAND_DISPLAY=\"${{GAMESCOPE_WAYLAND_DISPLAY:-gamescope-0}}\" timeout 2 gamescope/gamescopectl duoshine_screen {}x{}@{} >/dev/null 2>&1", width, height, fps);
+    return std::system(command.c_str()) == 0;
   }
 
   class gamescope_t: public pipewire::pipewire_display_t {
   public:
     explicit gamescope_t(const video::config_t &config):
         wanted_width(config.width),
-        wanted_height(config.height) {}
+        wanted_height(config.height),
+        config_fps(config.framerateX100 > 0 ? config.framerateX100 / 100.0 : config.framerate) {
+      // Only Gamescope with DuoShine's patch offers HDR. The encoders that read ordinary memory take 8 bits, except PyroWave.
+      auto hdr = config.wantsHdr && config.dynamicRange;
+      pipewire.accept_hdr(hdr, hdr && config.videoFormat == pyrowave::VIDEO_FORMAT);
+    }
 
     int configure_stream(const std::string &, int &out_pipewire_fd, uint32_t &out_pipewire_node, uint64_t &out_pipewire_objectserial) override {
       auto node = find_node();
@@ -203,25 +265,35 @@ namespace gamescope {
 
       if (video::probing) {
         // Encoders are only being tried. Whatever is on the TV stays as it is.
+      } else if (own_screen(wanted_width, wanted_height, std::max(1, (int) std::lround(config_fps)))) {
+        output_shape = (double) wanted_width / wanted_height;
+        if (control_t control; control) {
+          control_t::size_t wanted {wanted_width, wanted_height};
+          control.set_sizes({wanted, wanted});
+        }
+        BOOST_LOG(info) << "[gamescope] Gaming Mode's own screen is now "sv << wanted_width << 'x' << wanted_height;
       } else if (control_t control; control) {
         {
           std::lock_guard lock {original_mutex};
           if (!original) {
-            original = game_size();
+            original = control.sizes();
           }
         }
-        control.set_game_size(wanted_width, wanted_height);
+        control_t::size_t wanted {wanted_width, wanted_height};
+        control.set_sizes({wanted, wanted});
         BOOST_LOG(info) << "[gamescope] Games now see a screen of "sv << wanted_width << 'x' << wanted_height;
       } else {
         BOOST_LOG(warning) << "[gamescope] Can't reach Gamescope's controls, so games keep the size they have"sv;
       }
 
-      // The shape and size of Gamescope's own output come first: a request larger than any screen gives exactly that.
-      width = 7680;
-      height = 4096;
+      // Gamescope offers its whole output, no larger than asked for. What was offered last is only replaced with the next
+      // picture, which comes when something moves, so there is no long wait for it here: if the size changes later,
+      // everything is set up again.
+      negotiation_ms = 600;
       offset_x = 0;
       offset_y = 0;
-      pipewire.request_size(16384, 16384);
+      std::tie(width, height) = asked = ask_for(output_shape, wanted_width, wanted_height);
+      pipewire.request_size(width, height);
       return 0;
     }
 
@@ -243,49 +315,57 @@ namespace gamescope {
       env_height = logical_height = env_logical_height = height;
     }
 
-    /// Once the first size is known it is Gamescope's whole output. From it follows what to really ask for.
+    /// The first size offered shows the shape of the output. If it isn't what was thought, better ask again.
     bool size_is_final(int negotiated_width, int negotiated_height) override {
-      if (!layout) {
-        layout = lay_out(negotiated_width, negotiated_height, wanted_width, wanted_height);
-        output_width = negotiated_width;
-        output_height = negotiated_height;
-        if (layout->width == negotiated_width && layout->height == negotiated_height) {
-          return true;
-        }
-        // Then the same stream again, just small enough for the game in it to come out at its own size.
+      auto right = ask_for((double) negotiated_width / negotiated_height, wanted_width, wanted_height);
+      if (tries < 3 && (std::abs(right.first - asked.first) > 4 || std::abs(right.second - asked.second) > 4)) {
+        ++tries;
+        output_shape = (double) negotiated_width / negotiated_height;
+        asked = right;
         pipewire.cleanup_stream();
         shared_state->negotiated_width.store(0);
         shared_state->negotiated_height.store(0);
         shared_state->stream_dead.store(false);
-        pipewire.request_size(layout->width, layout->height);
-        pipewire.ensure_stream(mem_type, layout->width, layout->height, framerate, dmabuf_infos.data(), n_dmabuf_infos, display_is_nvidia);
+        pipewire.request_size(asked.first, asked.second);
+        pipewire.ensure_stream(mem_type, asked.first, asked.second, framerate, dmabuf_infos.data(), n_dmabuf_infos, display_is_nvidia);
         return false;
       }
-      return std::abs(negotiated_width - layout->width) <= 2 && std::abs(negotiated_height - layout->height) <= 2;
+      // A PC's screen smaller than the client's can't offer more than itself. Once seen, there is nothing to wait for.
+      static std::pair<int, int> largest;
+      if (std::pair {negotiated_width, negotiated_height} == largest && negotiated_width < asked.first) {
+        return true;
+      }
+      if (std::abs(negotiated_width - asked.first) <= 2 && std::abs(negotiated_height - asked.second) <= 2) {
+        return true;
+      }
+      if (waited_since == std::chrono::steady_clock::time_point {}) {
+        waited_since = std::chrono::steady_clock::now();
+      } else if (std::chrono::steady_clock::now() - waited_since > 500ms && negotiated_width < asked.first) {
+        largest = {negotiated_width, negotiated_height};
+      }
+      return false;
     }
 
     /// From here on the display is the game, not the bars around it.
     void settled() override {
-      if (!layout) {
-        return;
-      }
-      picture_x = (width - layout->game_width) / 2;
-      picture_y = (height - layout->game_height) / 2;
+      auto game = game_in(width, height, wanted_width, wanted_height);
+      picture_x = game.x;
+      picture_y = game.y;
       picture_width = width;
       picture_height = height;
-      width = env_width = logical_width = env_logical_width = layout->game_width;
-      height = env_height = logical_height = env_logical_height = layout->game_height;
-      BOOST_LOG(info) << "[gamescope] Output "sv << output_width << 'x' << output_height << ", offered at "sv << picture_width << 'x' << picture_height
-                      << ", the game is "sv << width << 'x' << height << " at "sv << picture_x << ',' << picture_y
-                      << (width < wanted_width ? ". The PC's own screen is smaller than the client's, so the game arrives smaller too"sv : ""sv);
+      width = env_width = logical_width = env_logical_width = game.width;
+      height = env_height = logical_height = env_logical_height = game.height;
+      BOOST_LOG(info) << "[gamescope] Offered "sv << picture_width << 'x' << picture_height << ", asked for "sv << asked.first << 'x' << asked.second
+                      << ", the game is "sv << width << 'x' << height << " at "sv << picture_x << ',' << picture_y;
     }
 
   private:
     int wanted_width;
     int wanted_height;
-    int output_width = 0;
-    int output_height = 0;
-    std::optional<layout_t> layout;
+    double config_fps;
+    std::pair<int, int> asked;
+    int tries = 0;
+    std::chrono::steady_clock::time_point waited_since;
   };
 }  // namespace gamescope
 
@@ -306,8 +386,8 @@ namespace platf {
       return;
     }
     if (gamescope::control_t control; control) {
-      control.set_game_size(gamescope::original->first, gamescope::original->second);
-      BOOST_LOG(info) << "[gamescope] Games have their own screen size back: "sv << gamescope::original->first << 'x' << gamescope::original->second;
+      control.set_sizes(*gamescope::original);
+      BOOST_LOG(info) << "[gamescope] Steam and games have their own screen sizes back"sv;
     }
     gamescope::original.reset();
   }

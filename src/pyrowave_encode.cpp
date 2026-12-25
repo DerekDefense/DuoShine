@@ -266,20 +266,31 @@ namespace pyrowave {
         return library().pyrowave_encoder_encode_cpu(encoder, &buffer, &rate);
       }
 
-      /// For pictures that arrive in ordinary memory, 8 bits a colour. Slow, and only used where nothing better is offered.
+      /// For pictures that arrive in ordinary memory. Slow, and only used where nothing better is offered.
       void convert_in_memory(const platf::img_t &img) {
         // BT.709 or, for HDR, BT.2020, in the narrow range everything else uses too.
         const float kr = hdr ? 0.2627f : 0.2126f;
         const float kb = hdr ? 0.0593f : 0.0722f;
         const float kg = 1 - kr - kb;
         const float step = deep ? 4 : 1;
+#ifdef __linux__
+        const auto described = dynamic_cast<const egl::img_descriptor_t *>(&img);
+        const bool ten_bits = described && described->sd.fourcc == DRM_FORMAT_XBGR2101010;
+#else
+        const bool ten_bits = false;
+#endif
         auto luma = planes.data();
         auto cb = luma + (size_t) width * height;
         auto cr = cb + (size_t) width * height;
         auto pixel = [&](int x, int y) {
-          auto sx = std::min(source.x + (int) (((int64_t) x * 2 + 1) * source.width / (width * 2)), img.width - 1);
-          auto sy = std::min(source.y + (int) (((int64_t) y * 2 + 1) * source.height / (height * 2)), img.height - 1);
+          auto sx = std::min((int) (((int64_t) x * 2 + 1) * source.width / (width * 2)), img.width - 1);
+          auto sy = std::min((int) (((int64_t) y * 2 + 1) * source.height / (height * 2)), img.height - 1);
           auto p = img.data + (size_t) sy * img.row_pitch + (size_t) sx * img.pixel_pitch;
+          if (ten_bits) {
+            uint32_t v;
+            std::memcpy(&v, p, 4);
+            return std::array<float, 3> {(v & 1023) / 1023.f, (v >> 10 & 1023) / 1023.f, (v >> 20 & 1023) / 1023.f};
+          }
           return std::array<float, 3> {p[2] / 255.f, p[1] / 255.f, p[0] / 255.f};
         };
         for (int y = 0; y < height; y++) {

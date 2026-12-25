@@ -9,8 +9,11 @@ eval "$(dbus-launch --sh-syntax)"
 pipewire >/tmp/pipewire.log 2>&1 & sleep 1; wireplumber >/tmp/wireplumber.log 2>&1 & pipewire-pulse >/tmp/pulse.log 2>&1 & sleep 2
 
 echo "== Gamescope: $(gamescope --version 2>&1 | grep -o 'version.*' | head -1), output 3840x2160"
-gamescope --backend headless -W 3840 -H 2160 -w 1920 -h 1080 -r 60 --xwayland-count 2 --steam -- bash -c 'env | grep -E "DISPLAY" >/tmp/gs-env; exec glxgears -fullscreen' >/tmp/gamescope.log 2>&1 &
-sleep 8; cat /tmp/gs-env; pgrep -a gamescope | head -2
+"${GAMESCOPE:-gamescope}" --backend headless -W 3840 -H 2160 -w 1920 -h 1080 -r 60 --xwayland-count 2 -- bash -c 'env | grep -E "DISPLAY" >/tmp/gs-env; exec sleep 3000' >/tmp/gamescope.log 2>&1 &
+sleep 5; cat /tmp/gs-env; pgrep -a gamescope | head -2
+# A stand-in game on the display that games get, with marks at its edges to see whether anything is cut off.
+DISPLAY=:1 SDL_VIDEODRIVER=x11 SDL_RENDER_DRIVER=software SDL_AUDIODRIVER=dummy ffplay -loglevel error -fs -an -f lavfi -i testsrc2=size=1336x940:rate=60 >/tmp/game.log 2>&1 &
+sleep 3
 games() { for d in :0 :1 :2 :3; do printf '%s ' "$d"; DISPLAY=$d xwininfo -root 2>/dev/null | grep -E 'geometry'; done; }
 echo "== the screens games see before"; games
 pw-dump | python3 -c 'import json, sys; [print(n["info"]["props"].get("node.name"), json.dumps((n["info"].get("params") or {}).get("EnumFormat"))[:900]) for n in json.load(sys.stdin) if (n.get("info") or {}).get("props", {}).get("node.name") == "gamescope"]'

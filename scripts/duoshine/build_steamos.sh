@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../.."
 out=$(realpath -m "$1"); mkdir -p "$out"
 export CC=${CC:-gcc-14} CXX=${CXX:-g++-14}
 
-cmake -S . -B build-steamos -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/duoshine -DSUNSHINE_ASSETS_DIR_DEF=share/sunshine \
+cmake -S . -B build-steamos -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/duoshine -DSUNSHINE_ASSETS_DIR=share/sunshine -DSUNSHINE_ASSETS_DIR_DEF=share/sunshine \
 	-DBUILD_DOCS=OFF -DBUILD_TESTS=OFF -DBUILD_WERROR=OFF -DSUNSHINE_ENABLE_CUDA=OFF -DSUNSHINE_ENABLE_TRAY=OFF ${CMAKE_ARGS:-}
 cmake --build build-steamos
 [[ -f $out/work/build/libpyrowave-shared.so.1 ]] || scripts/duoshine/build_pyrowave.sh "$out/work"
@@ -15,7 +15,7 @@ p=$out/package; mkdir -p "$p"/{bin,spare,share}
 cp build-steamos/sunshine "$p/bin/"; strip "$p/bin/sunshine"
 # A program with a special right (the optional HDR step) ignores LD_LIBRARY_PATH, but not a full path written into it.
 patchelf --set-rpath '/home/deck/.local/share/duoshine/lib' "$p/bin/sunshine"
-cp steamos/{duoshine,duoshine-games,duoshine-check,duoshine-extras} "$p/bin/"
+cp steamos/{duoshine,duoshine-games,duoshine-check,duoshine-extras,duoshine-screen} "$p/bin/"
 cp steamos/duoshine.service "$p/share/"
 DESTDIR=$out/install cmake --install build-steamos >/dev/null
 cp -r "$out/install/duoshine/share/sunshine" "$p/share/"

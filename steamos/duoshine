@@ -7,6 +7,7 @@
 #   duoshine address           what to type on the device if it doesn't find this PC
 #   duoshine web               name and password for the full settings at https://localhost:47990
 #   duoshine check             what this PC can do, for a report. Changes nothing
+#   duoshine screen on | off   Gaming Mode on a screen made for your device, with HDR (restarts Gaming Mode)
 #   duoshine extras            optional steps that need your password, each explained first
 #   duoshine log | update | uninstall
 set -uo pipefail
@@ -67,8 +68,10 @@ web) python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print("http
 log) journalctl --user -u $UNIT -n "${2:-80}" --no-pager -o cat ;;
 check) exec bash "$HERE/bin/duoshine-check" ;;
 extras) exec bash "$HERE/bin/duoshine-extras" "${@:2}" ;;
+screen) exec bash "$HERE/bin/duoshine-screen" "${@:2}" ;;
 update) curl -fsSL https://raw.githubusercontent.com/DerekDefense/DuoShine/main/steamos/install.sh | bash ;;
 uninstall)
+	[[ ! -f ${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/duoshine-screen ]] || bash "$HERE/bin/duoshine-screen" off
 	systemctl --user disable --now $UNIT 2>/dev/null
 	rm -f "$HOME/.config/systemd/user/$UNIT" "$HOME/.local/bin/duoshine"; systemctl --user daemon-reload
 	# Only ever these two folders, spelled out, and only if they are really ours.
@@ -77,5 +80,5 @@ uninstall)
 	else [[ ! -f $HOME/.config/duoshine/sunshine.conf ]] || rm -rf "${HOME:?}/.config/duoshine"; say "Gone, with its pairings and settings."; fi
 	[[ ! -d $HOME/homebrew/plugins/DuoShine ]] || say "The Decky panel is still there. Remove it in Decky's own list, under Plugins."
 	[[ ! -e /etc/udev/rules.d/60-duoshine.rules ]] || say "One optional file is left: sudo rm /etc/udev/rules.d/60-duoshine.rules" ;;
-*) sed -n '2,11p' "$0" | sed 's/^# \?//' ;;
+*) sed -n '2,12p' "$0" | sed 's/^# \?//' ;;
 esac

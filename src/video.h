@@ -46,6 +46,8 @@ namespace video {
     int chromaSamplingType;  // 0 - 4:2:0, 1 - 4:4:4
 
     int enableIntraRefresh;  // 0 - disabled, 1 - enabled
+
+    bool wantsHdr = false;  // duoshine: the client asked for HDR, not only for more than 8 bits
   };
 
   platf::mem_type_e map_base_dev_type(AVHWDeviceType type);

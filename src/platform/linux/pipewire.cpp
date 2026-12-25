@@ -60,33 +60,44 @@ namespace pipewire {
     std::atomic<int> color_primaries {0};
     std::atomic<int> transfer_function {0};
     std::atomic<bool> stream_dead {false};
-    pw_stream_state previous_state;
-    pw_stream_state current_state;
+    pw_stream_state previous_state {};
+    pw_stream_state current_state {};
     std::string err_msg;
   };
 
   struct stream_data_t {
-    struct pw_stream *stream;
-    struct spa_hook stream_listener;
-    struct spa_video_info format;
-    struct pw_buffer *current_buffer;
-    uint64_t drm_format;
+    struct pw_stream *stream = nullptr;
+    struct spa_hook stream_listener {};
+    struct spa_video_info format {};
+    struct pw_buffer *current_buffer = nullptr;
+    uint64_t drm_format = 0;
     std::shared_ptr<shared_state_t> shared;
     std::mutex frame_mutex;
     std::condition_variable frame_cv;
     size_t local_stride = 0;
     bool frame_ready = false;
-    // Two distinct memory pools
-    std::vector<uint8_t> buffer_a;
-    std::vector<uint8_t> buffer_b;
-    // Points to the buffer currently owned by fill_img
-    std::vector<uint8_t> *front_buffer;
-    // Points to the buffer currently being written by on_process
-    std::vector<uint8_t> *back_buffer;
+    // duoshine: pictures in memory. One that is still being looked at is never written to, nor freed.
+    std::array<std::shared_ptr<std::vector<uint8_t>>, 6> pool;
+    std::shared_ptr<std::vector<uint8_t>> front_buffer;
+    // duoshine: the size everything downstream was made for, once it is settled. Pictures of another size are not let through.
+    std::atomic<int> settled_width {0};
+    std::atomic<int> settled_height {0};
 
-    stream_data_t():
-        front_buffer(&buffer_a),
-        back_buffer(&buffer_b) {}
+    std::shared_ptr<std::vector<uint8_t>> free_buffer() {
+      for (auto &buffer : pool) {
+        if (!buffer) {
+          buffer = std::make_shared<std::vector<uint8_t>>();
+        }
+        if (buffer.use_count() == 1) {
+          return buffer;
+        }
+      }
+      return std::make_shared<std::vector<uint8_t>>();
+    }
+
+    bool unexpected_size() const {
+      return settled_width && ((int) format.info.raw.size.width != settled_width || (int) format.info.raw.size.height != settled_height);
+    }
   };
 
   struct dmabuf_format_info_t {
@@ -257,6 +268,9 @@ namespace pipewire {
                                                  (mem_type == platf::mem_type_e::cuda && display_is_nvidia));
         if (use_dmabuf) {
           for (int i = 0; i < n_dmabuf_infos; i++) {
+            if (!offer_hdr && dmabuf_infos[i].format == SPA_VIDEO_FORMAT_xBGR_210LE) {
+              continue;
+            }
             auto format_param = build_format_parameter(&pod_builder, width, height, refresh_rate, dmabuf_infos[i].format, dmabuf_infos[i].modifiers, dmabuf_infos[i].n_modifiers);
             params[n_params] = format_param;
             n_params++;
@@ -265,6 +279,9 @@ namespace pipewire {
 
         // Add fallback for memptr
         for (const auto &fmt : format_map) {
+          if (!offer_hdr_in_memory && fmt.pw_format == SPA_VIDEO_FORMAT_xBGR_210LE) {
+            continue;
+          }
           auto format_param = build_format_parameter(&pod_builder, width, height, refresh_rate, fmt.pw_format, nullptr, 0);
           params[n_params] = format_param;
           n_params++;
@@ -342,12 +359,26 @@ namespace pipewire {
         if (buf->datas[0].type == SPA_DATA_DmaBuf) {
           fill_img_dmabuf(img_descriptor, buf, stream_data);
         } else {
+          img_descriptor->memory = stream_data.front_buffer;
           img->data = stream_data.front_buffer->data();
           img->row_pitch = stream_data.local_stride;
+          img_descriptor->sd.fourcc = stream_data.drm_format;
         }
       }
 
       pw_thread_loop_unlock(loop);
+    }
+
+    // duoshine: whether to accept HDR at all, and in ordinary memory, which not every encoder can read
+    void accept_hdr(bool on_the_card, bool in_memory) {
+      offer_hdr = on_the_card;
+      offer_hdr_in_memory = in_memory;
+    }
+
+    // duoshine: from now on only pictures of this size, 0 for any
+    void expect_size(int width, int height) {
+      stream_data.settled_height.store(height);
+      stream_data.settled_width.store(width);
     }
 
     void set_negotiate_maxframerate(bool negotiate_maxframerate) {
@@ -356,14 +387,16 @@ namespace pipewire {
 
   private:
     struct pw_thread_loop *loop;
-    struct pw_context *context;
-    struct pw_core *core;
-    struct spa_hook core_listener;
+    struct pw_context *context = nullptr;
+    struct pw_core *core = nullptr;
+    struct spa_hook core_listener {};
     struct stream_data_t stream_data;
-    int fd;
-    uint32_t node;
-    uint64_t object_serial;
+    int fd = -1;
+    uint32_t node = PW_ID_ANY;
+    uint64_t object_serial = SPA_ID_INVALID;
     bool negotiate_maxframerate_ = true;
+    bool offer_hdr = true;
+    bool offer_hdr_in_memory = true;
     struct spa_rectangle requested_size {0, 0};  // duoshine: Gamescope's own addition to the format
 
     struct spa_pod *build_format_parameter(struct spa_pod_builder *b, uint32_t width, uint32_t height, uint32_t refresh_rate, int32_t format, uint64_t *modifiers, int n_modifiers) {
@@ -486,6 +519,11 @@ namespace pipewire {
         return;
       }
 
+      if (d->unexpected_size()) {
+        pw_stream_queue_buffer(d->stream, b);
+        return;
+      }
+
       // 2. Fast Path: DMA-BUF
       if (b->buffer->datas[0].type == SPA_DATA_DmaBuf) {
         std::scoped_lock lock(d->frame_mutex);
@@ -499,16 +537,15 @@ namespace pipewire {
       else if (b->buffer->datas[0].data != nullptr) {
         size_t size = b->buffer->datas[0].chunk->size;
 
-        // Perform the copy to the BACK buffer while NOT holding the lock
-        if (d->back_buffer->size() < size) {
-          d->back_buffer->resize(size);
-        }
-        std::memcpy(d->back_buffer->data(), b->buffer->datas[0].data, size);
+        // Perform the copy while NOT holding the lock
+        auto back_buffer = d->free_buffer();
+        back_buffer->resize(size);
+        std::memcpy(back_buffer->data(), b->buffer->datas[0].data, size);
 
         {
           // Lock only for the pointer swap and state update
           std::scoped_lock lock(d->frame_mutex);
-          std::swap(d->front_buffer, d->back_buffer);
+          d->front_buffer = std::move(back_buffer);
 
           d->local_stride = b->buffer->datas[0].chunk->stride;
           d->frame_ready = true;
@@ -571,6 +608,12 @@ namespace pipewire {
         }
       }
 
+      if (d->shared && d->unexpected_size()) {
+        BOOST_LOG(info) << "[pipewire] The picture's size changed"sv;
+        d->shared->stream_dead.store(true);
+        d->frame_cv.notify_all();
+      }
+
       uint64_t drm_format = 0;
       for (const auto &fmt : format_map) {
         if (fmt.pw_format == d->format.info.raw.format) {
@@ -585,7 +628,7 @@ namespace pipewire {
         buffer_types |= 1 << SPA_DATA_DmaBuf;
       } else {
         BOOST_LOG(info) << "[pipewire] using memory buffers"sv;
-        buffer_types |= 1 << SPA_DATA_MemPtr;
+        buffer_types |= (1 << SPA_DATA_MemPtr) | (1 << SPA_DATA_MemFd);  // duoshine: Gamescope gives only the second kind
       }
 
       // Ack the buffer type and metadata
@@ -593,7 +636,7 @@ namespace pipewire {
       std::array<const struct spa_pod *, 3> params;
       int n_params = 0;
       struct spa_pod_builder pod_builder = SPA_POD_BUILDER_INIT(buffer.data(), buffer.size());
-      auto buffer_param = static_cast<const struct spa_pod *>(spa_pod_builder_add_object(&pod_builder, SPA_TYPE_OBJECT_ParamBuffers, SPA_PARAM_Buffers, SPA_PARAM_BUFFERS_dataType, SPA_POD_Int(buffer_types)));
+      auto buffer_param = static_cast<const struct spa_pod *>(spa_pod_builder_add_object(&pod_builder, SPA_TYPE_OBJECT_ParamBuffers, SPA_PARAM_Buffers, SPA_PARAM_BUFFERS_dataType, SPA_POD_CHOICE_FLAGS_Int(buffer_types)));
       params[n_params] = buffer_param;
       n_params++;
       auto meta_param = static_cast<const struct spa_pod *>(spa_pod_builder_add_object(&pod_builder, SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta, SPA_PARAM_META_type, SPA_POD_Id(SPA_META_Header), SPA_PARAM_META_size, SPA_POD_Int(sizeof(struct spa_meta_header))));
@@ -739,7 +782,7 @@ namespace pipewire {
       }
 
       // Wait for pipewire negotiation to finish so we have the proper negotiated dimensions
-      int timeout_ms = 1500;
+      int timeout_ms = negotiation_ms;
       int negotiated_w = 0;
       int negotiated_h = 0;
       while (timeout_ms > 0) {
@@ -766,7 +809,13 @@ namespace pipewire {
         env_logical_width = 0;
         verify_and_update_display_parameters();
       }
+      pipewire.expect_size(negotiated_w, negotiated_h);
       settled();
+
+      // It may have changed while all this was set up
+      if (negotiated_w > 0 && (shared_state->negotiated_width.load() != negotiated_w || shared_state->negotiated_height.load() != negotiated_h)) {
+        shared_state->stream_dead.store(true);
+      }
 
       return 0;
     }
@@ -799,6 +848,10 @@ namespace pipewire {
         auto *img_egl = static_cast<egl::img_descriptor_t *>(img_out.get());
         img_egl->reset();
         pipewire.fill_img(img_egl);
+        if (img_egl->data) {
+          // duoshine: a picture in memory is shown to begin where the game does. One on the graphics card is cut by whoever uses it.
+          img_egl->data += picture_y * img_egl->row_pitch + picture_x * img_egl->pixel_pitch;
+        }
 
         // Check if we got valid data (either DMA-BUF fd or memory pointer), then filter duplicates
         if ((img_egl->sd.fds[0] >= 0 || img_egl->data != nullptr) && !is_buffer_redundant(img_egl)) {
@@ -817,8 +870,8 @@ namespace pipewire {
       // Note: this img_t type is also used for memory buffers
       auto img = std::make_shared<egl::img_descriptor_t>();
 
-      img->width = picture_width ? picture_width : width;
-      img->height = picture_height ? picture_height : height;
+      img->width = width;
+      img->height = height;
       img->pixel_pitch = 4;
       img->row_pitch = img->pixel_pitch * img->width;
       img->sequence = 0;
@@ -1122,6 +1175,8 @@ namespace pipewire {
     int n_dmabuf_infos = 0;
     bool display_is_nvidia = false;  // Track if display GPU is NVIDIA
     uint32_t framerate;
+
+    int negotiation_ms = 1500;  // duoshine: how long to wait for the final size
 
     // duoshine: how large the picture is when the game is only a part of it
     int picture_width = 0;
