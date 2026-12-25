@@ -36,19 +36,36 @@ Everything DuoShine changes in Sunshine's files is marked `duoshine` in a commen
 ## To know before changing something
 
 - The package is built on Ubuntu 24.04 because its C library is older than SteamOS's. Libraries that SteamOS lacks go along in `spare/` and are linked at every start only if they are still missing. Using ours in place of the system's kept the graphics driver from loading.
-- Both workflows offer only what has passed its trials. `gamescope.yml` builds the own Gamescope when its patch changes, tries it with the DuoShine on offer, and leaves two that run without a graphics card in the release "parts": with the lock for the trial in `steamos.yml`, and without for `measure.yml`, which is started by hand.
+- **Pushing to `main` changes nothing that people install.** `steamos.yml` builds the own Gamescope and the package, runs Sunshine's tests, plays, folds and records the traffic. `windows.yml` builds. `release.yml` is started by hand with a new number; see [Publishing](#publishing).
+- The old releases "latest" and "parts" are left from before that. Nothing uses them any more, and they can be deleted.
 - `steamos.yml` fetches DuoLight's probe from the branch it was developed on. Change the branch there when that is merged.
 - Gamescope only paints for others when something moves, and changes its size then. The capture allows for that. PipeWire's buffers in memory have to be accepted as `MemFd` too.
-- **A capture can end an ordinary Gamescope,** and Gaming Mode with it, though not with today's DuoShine as far as anyone has seen. Gamescope fetches the buffers for a capture on one thread and throws them away on another, without a lock. It died in two of five early trials on GitHub (runs 51709962178 and 51722000948), always as DuoShine let go of a capture or changed its size. Since then DuoShine pauses a capture before it lets go, and tries encoders only once in Gaming Mode. `measure.yml` starts, folds and leaves over and over, with a Gamescope that has no lock, as SteamOS's has none:
+- **A capture can end an ordinary Gamescope,** and Gaming Mode with it, though not with today's DuoShine as far as anyone has seen. Gamescope fetches the buffers for a capture on one thread and throws them away on another, without a lock. It died in two of five early trials on GitHub (runs 51709962178 and 51722000948), always as DuoShine let go of a capture or changed its size. Since then DuoShine pauses a capture before it lets go, and tries encoders only once in Gaming Mode. `steamos.yml`, started by hand with *measure*, starts, folds and leaves over and over, with a Gamescope that has no lock, as SteamOS's has none:
 
   | DuoShine | Games | Folds | Captures | Gamescope ended | DuoShine ended |
   | --- | --- | --- | --- | --- | --- |
   | before (f166dff) | 60 | 138 | 343 | 35 times | 21 times |
   | today | 60 | 360 | 968 | never | never |
 
-  So the pause is what mattered. It is not ruled out: what is left is Gamescope's own change to a new size, which every program that asks for a size causes. A small program that did only that, 1,200 times on GitHub and 1,200 times in the container, didn't end it either. DuoShine's own Gamescope has a lock.
+  (The version before was measured once, in run 51742690485. It isn't any more: the owner wants no trials that set out to end something, and the program that did only that is gone too.) So the pause is what mattered. It is not ruled out: what is left is Gamescope's own change to a new size, which every program that asks for a size causes. A small program that did only that, 1,200 times on GitHub and 1,200 times in the container, didn't end it either. DuoShine's own Gamescope has a lock.
 - DuoShine itself ended after a few folds in a row, because one picture of the old size could reach the encoder made for the new one. Leftovers are now always cleared, and the encoder checks. Every trial folds 40 times.
 - Ubuntu 26.04's Gamescope hangs with its own PipeWire 1.6 as soon as someone captures (fixed by Valve since).
+
+## Publishing
+
+Actions, *Release*, *Run workflow*, on `main`, with a new number and a sentence on what is new. Or `gh workflow run release.yml -f version=1.0.1 -f changes="…"`. It builds everything from nothing, runs every trial, and only then:
+
+1. has GitHub sign which commit and workflow the files came from (`gh attestation verify FILE --repo DerekDefense/DuoShine`),
+2. writes the version and the package's checksum into `steamos/install.sh` and the version into the README, in a commit with the tag `v1.0.1`,
+3. makes the release from that tag, and moves `main` to it. If `main` is protected or has moved on, it says so: merge the tag into it.
+
+A number is used once. `duoshine update` asks GitHub for the newest release, fetches the installer that lies in the source under its tag, and that accepts only its own package. The installer on `main` is the one of the newest release too, but nothing sends anyone there. DuoLight's TRY-IT.md names the version as well; change it by hand.
+
+Actions are pinned to commits. To move one on, read what changed and put in the new commit: `git ls-remote https://github.com/actions/checkout refs/tags/v7`.
+
+## Whom it talks to
+
+`scripts/duoshine/record_traffic.sh` puts a pretend gaming PC and a pretend device into containers with a way out to the internet and records everything the PC sends and receives, on every change. The answer is a table in the run's summary, and the run fails if anything goes elsewhere than to the device, the PC itself and the search on the local network. The numbers for the owner are in DuoLight's `docs/traffic.md`.
 
 ## Getting Sunshine's updates
 
@@ -61,4 +78,10 @@ git fetch sunshine --tags && git merge vYYYY.MMDD.HHMMSS
 
 Then set `release` and `commit` in `SUNSHINE.json` and take out the fixes that are now in it. Its README lives on as `docs/sunshine.md`, and its workflows were removed. Leave them out if a merge brings them back.
 
-Sunshine's own tests, with DuoShine's: `cmake -B build-tests -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTS=ON -DBUILD_DOCS=OFF -DSUNSHINE_ENABLE_CUDA=OFF -DSUNSHINE_ENABLE_TRAY=OFF && ninja -C build-tests test_sunshine && (cd build-tests/tests && ./test_sunshine)`. Without a desktop or the internet, those for sound, the pointer and downloads are skipped or fail.
+Sunshine's own tests, with DuoShine's: `cmake -B build-tests -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTS=ON -DBUILD_DOCS=OFF -DSUNSHINE_ENABLE_CUDA=OFF -DSUNSHINE_ENABLE_TRAY=OFF && ninja -C build-tests test_sunshine && (cd build-tests/tests && ./test_sunshine)`. They run on every change, with a pretend screen and sound card; those that need a real mouse or graphics card are skipped there.
+
+Compared with Sunshine's own commits, the six fixes of September 2026 differ only in this:
+
+- They are fitted to the older code around them: other names for the mutexes, no FreeBSD, OpenSSL's checks as they were. `git show COMMIT` of both sides beside each other shows it.
+- Control messages are also checked for their length before they are read (`control_message_fits` in `src/stream.cpp`), which Sunshine doesn't do. It only ever drops messages that are too short, and stays because it can't hurt.
+- In Gaming Mode the right to read screens is let go at once, as it is never needed there. Since `duoshine extras hdr` is gone, DuoShine doesn't have it to begin with.

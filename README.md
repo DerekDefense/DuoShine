@@ -15,10 +15,10 @@ The PC half of [DuoLight](https://github.com/DerekDefense/DuoLight), which plays
 In Desktop Mode, open Konsole:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/DerekDefense/DuoShine/main/steamos/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/DerekDefense/DuoShine/v1.0.0/steamos/install.sh | bash
 ```
 
-It asks for no password. Everything goes into your home folder (`~/.local/share/duoshine`, settings in `~/.config/duoshine`, one service in `~/.config/systemd/user`). It starts with the PC, next to Gaming Mode and never in its way.
+The command names one version, and that installer accepts only that version's package, to the last bit. It asks for no password. Everything goes into your home folder (`~/.local/share/duoshine`, settings in `~/.config/duoshine`, one service in `~/.config/systemd/user`). It starts with the PC, next to Gaming Mode and never in its way.
 
 **If you have Sunshine already,** only one of the two can run. The installer stops and says so if it finds one. Turn the old one off, and it can stay installed:
 
@@ -46,7 +46,7 @@ If the terminal doesn't know `duoshine`, use `~/.local/bin/duoshine`.
 | `duoshine check` | what this PC can do, in Desktop Mode also what it could the last time in Gaming Mode. Changes nothing, and has nothing private in it |
 | `duoshine log` | the last messages |
 | `duoshine stop` | off until `duoshine start` |
-| `duoshine update` | the newest version |
+| `duoshine update` | says which version is the newest, and asks before it installs it. Nothing else ever changes the version |
 | `duoshine uninstall` | takes all of it away again |
 
 ### The panel
@@ -59,7 +59,7 @@ With [Decky Loader](https://decky.xyz) installed, turn on Developer Mode in Deck
 
 ### HDR, and a screen of its own
 
-SteamOS gives Gaming Mode's picture to other programs in ordinary colour only, however good the TV is. So DuoShine brings its own copy of Gamescope, the program behind Gaming Mode, with a change that offers HDR:
+SteamOS gives Gaming Mode's picture to other programs in ordinary colour only, however good the TV is. So DuoShine has its own copy of Gamescope with it, the program behind Gaming Mode, with a change that offers HDR:
 
 ```bash
 duoshine screen on      # in Desktop Mode. Then return to Gaming Mode
@@ -71,12 +71,9 @@ Moving Gaming Mode means logging in anew, which SteamOS does by itself in a few 
 
 This can't lock you out. The switch is kept in a folder that is emptied at every start of the PC. Every start of DuoShine's Gamescope is on trial for a minute, and if it ends sooner, the next login is SteamOS's own again; `duoshine screen` then says why. The same happens if it fails again and again later. SteamOS's own files are never touched.
 
-### Optional extras, which need your password
+### An optional extra, which needs your password
 
-`duoshine extras` lists them. Each says what it changes, asks, and can be undone.
-
-- `duoshine extras dualsense` lets a DualSense be a DualSense for the PC's games: touchpad, motion, light and adaptive triggers. Without it, games see an ordinary controller with rumble.
-- `duoshine extras hdr` is a second way to HDR, read straight from the TV. Try `duoshine screen on` first.
+`duoshine extras dualsense` lets a DualSense be a DualSense for the PC's games: touchpad, motion, light and adaptive triggers. Without it, games see an ordinary controller with rumble. It says what it changes, asks, and can be undone.
 
 ### Desktop Mode
 
@@ -84,7 +81,7 @@ What is above is for Gaming Mode. In Desktop Mode there is no Gamescope to take 
 
 ## Windows
 
-1. Download the installer from the [newest build](https://github.com/DerekDefense/DuoShine/releases/tag/latest) and run it. Windows will say it doesn't know who made it, because it isn't signed. If you have Sunshine already, it takes its place and keeps its settings.
+1. Download the installer from the [newest release](https://github.com/DerekDefense/DuoShine/releases/latest) and run it. **Nobody has checked it yet:** it builds, and has never been run. Windows will say it doesn't know who made it, because it isn't signed. If you have Sunshine already, it takes its place and keeps its settings.
 2. Open https://localhost:47990, choose a name and a password, and type DuoLight's four digits under *PIN*.
 3. For a screen of the device's shape with HDR, run `duoshine-screen.ps1` from the `windows` folder [here](windows/duoshine-screen.ps1) in PowerShell as administrator:
    ```powershell
@@ -94,14 +91,26 @@ What is above is for Gaming Mode. In Desktop Mode there is no Gamescope to take 
 
 PyroWave isn't offered on Windows yet.
 
+## Is it safe?
+
+**[Can I trust it?](https://github.com/DerekDefense/DuoLight/blob/claude/epic-dijkstra-1udm7k/TRUST.md)** says in plain words what it is made from, what was checked, what was found and what can't be known.
+
+Every release says which source it was built from, and GitHub signs that. To check a file you downloaded, on any computer with [GitHub's `gh`](https://cli.github.com):
+
+```bash
+gh attestation verify duoshine-steamos.tar.gz --repo DerekDefense/DuoShine
+```
+
 ## Choices you may wonder about
 
 - **Gaming Mode is asked, not replaced.** Games are given the device's shape with the same message Steam uses for its own resolution setting, and the bars beside the game are cut off. That needs no rights and nothing installed, and the TV keeps showing the game. The price is SDR.
 - **Gaming Mode could still end, very rarely, as a game starts or you fold.** SteamOS's Gamescope has a fault that any program taking its picture can touch. Early versions of DuoShine did, and Gaming Mode would have restarted and closed the game. Today's never did in 360 folds and 968 captures, but that isn't proof. If it happens to you, please run `duoshine check`; DuoShine's own screen doesn't have the fault.
 - **Its own screen is a switch, not the standard,** because the TV goes dark. HDR is worth that to some and not to others.
 - **PyroWave's library is loaded only if it works** on the card, and offered only then.
-- **Pairing, certificates and encryption are Sunshine's,** untouched.
+- **Pairing, certificates and encryption are Sunshine's,** with its security fixes of September 2026.
+- **There is no `duoshine extras hdr` any more.** It read HDR from the TV, and for that gave the program the right to do nearly anything on the PC. `duoshine screen on` gives HDR without it. Updating takes the right away.
+- **Nothing updates by itself.** You are asked, and only numbered releases are offered. A release is never changed afterwards.
 
 ## Licence and credits
 
-DuoShine is [Sunshine](https://github.com/LizardByte/Sunshine) by LizardByte and its contributors, with its full history, under the [GNU General Public License, version 3](LICENSE). It also contains [PyroWave](https://github.com/Themaister/pyrowave) by Hans-Kristian Arntzen (MIT) and, as a separate download, [Gamescope](https://github.com/ValveSoftware/gamescope) by Valve and contributors (BSD-2-Clause) with [this change](steamos/gamescope/own-screen.patch). The libraries that come along in the SteamOS package are Ubuntu's, listed with their licences in `share/libraries`.
+DuoShine is [Sunshine](https://github.com/LizardByte/Sunshine) by LizardByte and its contributors, with its full history, under the [GNU General Public License, version 3](LICENSE). It also contains [PyroWave](https://github.com/Themaister/pyrowave) by Hans-Kristian Arntzen (MIT) and [Gamescope](https://github.com/ValveSoftware/gamescope) by Valve and contributors (BSD-2-Clause) with [this change](steamos/gamescope/own-screen.patch). The libraries that come along in the SteamOS package are Ubuntu's, listed with their licences in `share/libraries`.
