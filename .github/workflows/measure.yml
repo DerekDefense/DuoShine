@@ -1,0 +1,76 @@
+name: Measure
+
+# Does DuoShine end an ordinary Gamescope, one without DuoShine's own lock, as SteamOS has it? Today's DuoShine, and the one
+# from before captures were let go gently, to show that this can catch it. Nothing depends on it; run it by hand.
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/measure.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: DerekDefense/DuoLight
+          ref: claude/epic-dijkstra-1udm7k
+          persist-credentials: false
+      - run: |
+          apt-get update -qq && apt-get install -y -qq libssl-dev libexpat1-dev libopus-dev >/dev/null
+          cd Kit && swift build -c release --static-swift-stdlib --product duo-probe && cp .build/release/duo-probe ..
+      - uses: actions/upload-artifact@v6
+        with: { name: duo-probe, path: duo-probe }
+
+  folds:
+    needs: probe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { which: before, ref: f166dff0a84da47a7deb6c30bfb8173db535f8ee }
+          - { which: today, ref: main }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+          submodules: recursive
+          fetch-depth: 1
+      - uses: actions/cache@v5
+        with:
+          path: ~/.cache/ccache
+          key: ccache-${{ github.sha }}
+          restore-keys: ccache-
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-14 g++-14 ccache cmake ninja-build patchelf glslang-tools npm python3-jinja2 python3-setuptools zip \
+            libcap-dev libcurl4-openssl-dev libdrm-dev libevdev-dev libgbm-dev libminiupnpc-dev libnuma-dev libopus-dev libpipewire-0.3-dev libpulse-dev \
+            libssl-dev libsystemd-dev libudev-dev libva-dev libvulkan-dev libwayland-dev libx11-dev libxcb-shm0-dev libxcb-xfixes0-dev libxcb1-dev \
+            libxfixes-dev libxrandr-dev libxtst-dev libglib2.0-dev libegl-dev
+      - run: "[ ! -f decky/build.sh ] || bash decky/build.sh"
+      - run: scripts/duoshine/build_steamos.sh out
+        env:
+          CMAKE_ARGS: -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      # The measuring itself always comes from today's scripts
+      - uses: actions/checkout@v7
+        with: { path: now, persist-credentials: false, submodules: false }
+      - uses: actions/download-artifact@v6
+        with: { name: duo-probe }
+      - uses: actions/download-artifact@v6
+        with: { name: duoshine-gamescope, run-id: "51739772666", github-token: "${{ github.token }}", path: gs }
+      - run: |
+          mkdir package && tar -xzf out/duoshine-steamos.tar.gz -C package; chmod +x duo-probe gs/ordinary/gamescope
+          sudo sysctl -q -w net.ipv4.ip_local_reserved_ports=47984-48010
+          docker run --rm --privileged -v "$PWD:/w" -w /w archlinux:latest bash -c '
+            pacman -Syu --noconfirm --needed gamescope pipewire pipewire-pulse wireplumber dbus vulkan-swrast mesa xorg-xwayland python ffmpeg curl opus expat openssl inetutils which procps-ng >/dev/null
+            echo "${{ matrix.which }}:"; bash now/scripts/duoshine/measure_folds.sh package duo-probe gs/ordinary/gamescope 60 6'

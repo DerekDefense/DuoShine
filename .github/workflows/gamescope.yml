@@ -68,23 +68,6 @@ jobs:
           curl -fsSL -O https://github.com/$GITHUB_REPOSITORY/releases/download/latest/duoshine-steamos.tar.gz
           bash scripts/duoshine/try_in_docker.sh duoshine-steamos.tar.gz duo-probe/duo-probe duoshine-gamescope/test/gamescope
 
-  # What SteamOS's own Gamescope would do, which has no such lock. For docs/duoshine.md; nothing depends on it.
-  measure:
-    needs: own-gamescope
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-        with: { persist-credentials: false }
-      - uses: actions/download-artifact@v6
-        with: { name: duoshine-gamescope }
-      - run: |
-          chmod +x ordinary/gamescope test/gamescope
-          docker run --rm --privileged -v "$PWD:/w" -w /w archlinux:latest bash -c '
-            pacman -Syu --noconfirm --needed gcc pkgconf gamescope pipewire wireplumber dbus vulkan-swrast mesa xorg-xwayland python ffmpeg which procps-ng >/dev/null
-            for busy in 0 3; do for pause in 60 0; do echo "ordinary:"; bash scripts/duoshine/measure_gamescope.sh ordinary/gamescope 300 $pause $busy; done; done
-            echo "with the lock:"; bash scripts/duoshine/measure_gamescope.sh test/gamescope 300 0 3'
-
   offer:
     needs: [own-gamescope, trial]
     runs-on: ubuntu-24.04
@@ -99,7 +82,7 @@ jobs:
           gh release view parts -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
             gh release create parts -R "$GITHUB_REPOSITORY" --prerelease --title "Parts for testing" --notes "Nothing to install. DuoShine's own tests use these."
           gh release upload latest -R "$GITHUB_REPOSITORY" --clobber duoshine-gamescope.tar.gz duoshine-gamescope.tar.gz.sha256
-          mv test/gamescope gamescope-in-software
-          gh release upload parts -R "$GITHUB_REPOSITORY" --clobber gamescope-in-software
+          mv test/gamescope gamescope-in-software; mv ordinary/gamescope gamescope-ordinary
+          gh release upload parts -R "$GITHUB_REPOSITORY" --clobber gamescope-in-software gamescope-ordinary
         env:
           GH_TOKEN: ${{ github.token }}

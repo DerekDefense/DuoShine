@@ -1471,6 +1471,14 @@ namespace video {
               std::this_thread::sleep_for(20ms);
             }
 
+            // duoshine: once more, as above this only happens if the display was still in use. A picture of the old size must
+            // never reach an encoder made for the new one.
+            for (auto &capture_ctx : capture_ctxs) {
+              while (capture_ctx.images->peek()) {
+                capture_ctx.images->pop();
+              }
+            }
+
             while (capture_ctx_queue->running()) {
               // Release the display before reenumerating displays, since some capture backends
               // only support a single display session per device/application.
@@ -2090,6 +2098,14 @@ namespace video {
     auto reconfigure_event = mail->event<config_t>(mail::reconfigure);
     duoshine::encoding_started(channel_data, {config, config.videoFormat == pyrowave::VIDEO_FORMAT ? "pyrowave"s : std::string {encoder.name} + " " + std::string {encoder.codec_from_config(config).name}, disp->width, disp->height, bit_depth, is_hdr});
 
+    // duoshine: where the display follows the client, a picture can be left from before the change
+    auto fits = [&disp](const platf::img_t &img) {
+      return !disp->follows_client() || (img.width == disp->width && img.height == disp->height);
+    };
+    if (last_img && !fits(*last_img)) {
+      last_img.reset();
+    }
+
     if (last_img) {
       if (session->convert(*last_img)) {
         return;
@@ -2142,7 +2158,10 @@ namespace video {
 
       // Encode at a minimum FPS to avoid image quality issues with static content
       if (!requested_idr_frame || images->peek()) {
-        if (auto img = images->pop(max_frametime)) {
+        if (auto img = images->pop(max_frametime); img && !fits(*img)) {
+          BOOST_LOG(debug) << "DuoShine: a picture of the size before was left out"sv;
+          continue;
+        } else if (img) {
           frame_timestamp = img->frame_timestamp;
           if (session->convert(*img)) {
             BOOST_LOG(error) << "Could not convert image"sv;

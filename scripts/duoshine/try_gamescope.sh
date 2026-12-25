@@ -43,6 +43,10 @@ echo "== the screens games saw while playing"; cat /tmp/during
 sleep 2; echo "== and afterwards"; games; alive "after playing"
 ffmpeg -v error -y -sseof -0.2 -i /tmp/last.hevc -update 1 -q:v 4 /tmp/last.jpg 2>&1 | head -3; ffmpeg -v error -y -i /tmp/last.hevc -frames:v 1 -q:v 4 /tmp/first.jpg
 for f in first last; do [[ -f /tmp/$f.jpg ]] && base64 -w 400 /tmp/$f.jpg | sed "s/^/PICTURE gamescope-$f /"; done
+echo "== 40 folds in one game"
+folds=$(timeout 200 "$probe" play 127.0.0.1 game=Desktop codec=hevc speed=60 screen=1336x940 megabits=20 seconds=1 folds=40 2>&1 | tail -4); echo "$folds"
+grep -q "40 folds, 0 without" <<<"$folds" || { echo "!! folding failed"; tail -5 /tmp/sunshine.log; fine=; }
+alive "after folding"
 if [[ -e /dev/uinput ]]; then
 	echo "== mouse and controller"; pkill ffplay; sleep 1
 	DISPLAY=:1 stdbuf -oL xev -geometry 1336x940 >/tmp/xev.log 2>&1 & sleep 2; : >/tmp/xev.log
