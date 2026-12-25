@@ -7,6 +7,8 @@ cd "$(dirname "$0")/../.."
 out=$(realpath -m "$1") gamescope=${2:+$(realpath "$2")}; mkdir -p "$out"
 export CC=${CC:-gcc-14} CXX=${CXX:-g++-14}
 
+# So that a release also calls itself by its number, to DuoLight, in the panel and in the settings page.
+[[ -z ${DUOSHINE_VERSION:-} ]] || export BRANCH=release BUILD_VERSION=$DUOSHINE_VERSION COMMIT=$(git rev-parse HEAD)
 cmake -S . -B build-steamos -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/duoshine -DSUNSHINE_ASSETS_DIR=share/sunshine -DSUNSHINE_ASSETS_DIR_DEF=share/sunshine \
 	-DBUILD_DOCS=OFF -DBUILD_TESTS=OFF -DBUILD_WERROR=OFF -DSUNSHINE_ENABLE_CUDA=OFF -DSUNSHINE_ENABLE_TRAY=OFF ${CMAKE_ARGS:-}
 cmake --build build-steamos

@@ -45,7 +45,10 @@ jobs:
           if ($errors) { $errors; exit 1 }
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with: { dotnet-version: 10.x }
-      - run: |
+      - env:
+          DUOSHINE_VERSION: ${{ inputs.version }}
+        run: |
+          [ -z "$DUOSHINE_VERSION" ] || export BRANCH=release BUILD_VERSION=$DUOSHINE_VERSION COMMIT=$(git rev-parse HEAD)
           cmake -B build -G Ninja -S . -DBUILD_WERROR=OFF -DBUILD_DOCS=OFF -DBUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Release -DSUNSHINE_ASSETS_DIR=assets \
             -DSUNSHINE_PUBLISHER_NAME=DuoShine -DSUNSHINE_PUBLISHER_WEBSITE=https://github.com/DerekDefense/DuoShine -DSUNSHINE_PUBLISHER_ISSUE_URL=https://github.com/DerekDefense/DuoShine/issues
           ninja -C build
