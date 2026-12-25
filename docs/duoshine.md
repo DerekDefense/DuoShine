@@ -19,8 +19,9 @@ For whoever carries on. What it is and how to use it: [README](../README.md). Wh
 | `duoshine-games` | container, on a made-up Steam folder |
 | Updating the published 1.0.0 with its pairings kept, installing afresh, pairing, `duoshine web`, uninstalling with each answer | GitHub, on every change: `try_install.sh`, with a real systemd and DuoLight's probe |
 | The Decky panel | builds. Never opened in Steam |
+| Windows: installing, over Sunshine 2026.516.143833 and without it, keeping its settings and password, uninstalling, going back | GitHub's Windows Server 2025, on every change there: `try_windows.ps1`. Silently, without a graphics card or a driver, and nothing was played |
 
-Not seen anywhere yet: a real SteamOS, the encoders of a real card, pictures handed over on the card (DMA-BUF) for VA-API, Vulkan or PyroWave, a game that draws in HDR itself, a controller's rumble, lights and motion, Windows.
+Not seen anywhere yet: a real SteamOS, the encoders of a real card, pictures handed over on the card (DMA-BUF) for VA-API, Vulkan or PyroWave, a game that draws in HDR itself, a controller's rumble, lights and motion, playing on Windows, a real Windows PC.
 
 ## What is where
 
@@ -39,7 +40,7 @@ Everything DuoShine changes in Sunshine's files is marked `duoshine` in a commen
 ## To know before changing something
 
 - The package is built on Ubuntu 24.04 because its C library is older than SteamOS's. Libraries that SteamOS lacks go along in `spare/` and are linked at every start only if they are still missing. Using ours in place of the system's kept the graphics driver from loading.
-- **Pushing to `main` changes nothing that people install.** `steamos.yml` builds the own Gamescope and the package, runs Sunshine's tests, plays, folds and records the traffic. `windows.yml` builds. `release.yml` is started by hand with a new number; see [Publishing](#publishing).
+- **Pushing to `main` changes nothing that people install.** `steamos.yml` builds the own Gamescope and the package, runs Sunshine's tests, plays, folds and records the traffic. `windows.yml` builds, installs and removes. `release.yml` is started by hand with a new number; see [Publishing](#publishing).
 - The old release "latest" holds the files of 1.0.0 since 25 December 2026, so that no old link leads to an old version, and won't follow later ones. Nothing uses "parts" any more; it can be deleted.
 - `steamos.yml` fetches DuoLight's probe from the branch it was developed on. Change the branch there when that is merged.
 - Gamescope only paints for others when something moves, and changes its size then. The capture allows for that. PipeWire's buffers in memory have to be accepted as `MemFd` too.
@@ -54,6 +55,10 @@ Everything DuoShine changes in Sunshine's files is marked `duoshine` in a commen
 - **At the end of a game DuoShine could end itself or stand still for ten seconds,** which then ended it too ("Waiting for audio to end...", "Hang detected!"). Sunshine asks PulseAudio's library for things from one thread while another serves the connection, without the lock that library asks for. Seen first under `strace`, which only made it likelier: without it, PulseAudio's own check stopped the program. The connection now has its lock (`lock_t` in `src/platform/linux/audio.cpp`), and nobody waits any more for a sound server that is gone. In a container with PulseAudio, 2 of 4 sessions ended badly before, and none of 24 since, half of them under `strace`. Sunshine's newest version still has it on the day this was written.
 - DuoShine itself ended after a few folds in a row, because one picture of the old size could reach the encoder made for the new one. Leftovers are now always cleared, and the encoder checks. Every trial folds 40 times.
 - **DuoShine doesn't start on a PC without PipeWire:** it ends while looking for a picture, over and over (seen with 1.0.0 on GitHub's bare Ubuntu). SteamOS always has PipeWire, so nothing was changed for it. Two lines that notice an empty `pw_thread_loop_new` in `src/platform/linux/pipewire.cpp` would do.
+- **On Windows DuoShine is Sunshine's installer,** with its folder, service, firewall rules and name. What the trial found is all Sunshine's own, and was left as it is:
+  - Over an `.msi` Sunshine, the `.exe` leaves the running program in place, ends without an error, and both are in the list of apps. Uninstalling one takes the service from the other. Sunshine's guide says to uninstall first when changing the kind of installer, and so does the README.
+  - `update-path.bat remove` hands PATH to `reg add` in quotes. If it then ends in `\`, the last character becomes `"`, and every later `add` fails with "Invalid syntax". The official uninstaller does it too.
+  - Uninstalled silently, the folder stays with `config` in it, and nothing else: no service, no firewall rule. No installer brings a driver by itself; the one for controllers (ViGEmBus) is offered in the settings page.
 - Ubuntu 26.04's Gamescope hangs with its own PipeWire 1.6 as soon as someone captures (fixed by Valve since).
 
 ## Publishing

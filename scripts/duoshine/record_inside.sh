@@ -25,7 +25,8 @@ start) # with the settings the installer writes, except for the encoder, as ther
 	cd "$at" || exit 1
 	export CONFIGURATION_DIRECTORY=$config LD_LIBRARY_PATH=$at/lib DISPLAY=$(sed -n 's/^DISPLAY=//p' /tmp/gs-env | head -1)
 	stay sunshine bin/sunshine "$config/sunshine.conf" "credentials_file=$XDG_RUNTIME_DIR/duoshine/sunshine.json"
-	for _ in {1..80}; do grep -q "Configuration UI available" /tmp/sunshine.log && break; sleep 0.5; done ;;
+	for _ in {1..80}; do grep -q "Configuration UI available" /tmp/sunshine.log && break; sleep 0.5; done
+	pgrep -f bin/sunshine >/dev/null || { echo "DuoShine doesn't run:"; tail -20 /tmp/sunshine.log | cut -c1-200; } ;;
 pair) bash "$at/bin/duoshine" pair "$2" </dev/null ;;
 web) curl -fsS -m 20 -o /dev/null -w 'the web page answered with %{http_code}\n' https://example.com/; sleep 2 ;;
 finish)

@@ -8,7 +8,7 @@ The PC half of [DuoLight](https://github.com/DerekDefense/DuoLight), which plays
 - **PyroWave,** beside H.264, HEVC and AV1: far less delay for far more bitrate, and full 4:4:4 colour from cards that can't encode it otherwise, such as the Radeon 9070 XT.
 - **A panel in Gaming Mode,** for pairing, status and quick settings.
 
-> **How far it is.** It has been tried in a Linux container, against a real Gamescope running in software, never yet on a real SteamOS, a real graphics card or Windows. What was seen working, and what wasn't, is in [docs/duoshine.md](docs/duoshine.md).
+> **How far it is.** It has been tried in a Linux container, against a real Gamescope running in software, never yet on a real SteamOS, a real graphics card or a real Windows PC. What was seen working, and what wasn't, is in [docs/duoshine.md](docs/duoshine.md).
 
 ## SteamOS
 
@@ -81,8 +81,10 @@ What is above is for Gaming Mode. In Desktop Mode there is no Gamescope to take 
 
 ## Windows
 
-1. Download the installer from the [newest release](https://github.com/DerekDefense/DuoShine/releases/latest) and run it. **Nobody has checked it yet:** it builds, and has never been run. Windows will say it doesn't know who made it, because it isn't signed. If you have Sunshine already, it takes its place and keeps its settings.
-2. Open https://localhost:47990, choose a name and a password, and type DuoLight's four digits under *PIN*.
+**Not yet tried on a real PC with a real graphics card.** On GitHub's Windows machines, installing, removing and going back to Sunshine works, and the settings page answers. Playing hasn't been tried, nor has the screen in step 3.
+
+1. If you have Sunshine, see below first. Download the installer from the [newest release](https://github.com/DerekDefense/DuoShine/releases/latest) and run it. Windows will say it doesn't know who made it, because it isn't signed.
+2. Open https://localhost:47990, choose a name and a password unless you have them from Sunshine, and type DuoLight's four digits under *PIN*.
 3. For a screen of the device's shape with HDR, run `duoshine-screen.ps1` from the `windows` folder [here](windows/duoshine-screen.ps1) in PowerShell as administrator:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\duoshine-screen.ps1
@@ -90,6 +92,12 @@ What is above is for Gaming Mode. In Desktop Mode there is no Gamescope to take 
    It uses the free, signed [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver), asks before installing it, and `-Undo` puts your settings back.
 
 PyroWave isn't offered on Windows yet.
+
+**If you have Sunshine already,** DuoShine takes its place: the same folder, the same service, and also in Windows' list of apps it is called Sunshine.
+
+- **Before:** uninstall Sunshine in *Settings, Apps*. If it asks whether to remove its folder with the settings, say no: DuoShine then carries on with your settings, name and password. Don't skip this if yours came as an `.msi`, the kind Sunshine recommends. Otherwise Sunshine's program stays, though it looks as if DuoShine were installed.
+- **Going back:** uninstall "Sunshine" there, which is now DuoShine, say no again, and install Sunshine. Your settings are still there. To remove everything instead, delete `C:\Program Files\Sunshine` afterwards.
+- **A fault in Sunshine's own uninstaller,** which DuoShine shares: if the last entry in Windows' PATH ends in `\`, that becomes a `"`, and other programs in that folder may not be found by name. To check: *Edit the system environment variables, Environment Variables, Path* under *System variables*, last line.
 
 ## Is it safe?
 

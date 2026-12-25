@@ -101,9 +101,6 @@ $again = if ($Before -eq 'none') { 'exe' } else { $Before }
 Say "== back to Sunshine $release"
 Official $again; Runs "Sunshine $release again"; Kept 'Sunshine again'
 Listing 'at the end'
-Write-Host '-- what the setup scripts said about PATH'
-Get-ChildItem "$env:TEMP\Sunshine\logs", "$env:windir\Temp\Sunshine\logs" -Recurse -Filter *.log -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | ForEach-Object {
-    Write-Host "$($_.Directory.Name) $($_.Name)"; Select-String -Path $_ -Pattern 'path|syntax|unexpected' | ForEach-Object { $l = $_.Line; Write-Host "   $($l.Substring(0, [Math]::Min(90, $l.Length))) ... $($l.Substring([Math]::Max(0, $l.Length - 60)))" } }
 Say "$script:wrong wrong"
 if ($env:GITHUB_STEP_SUMMARY) { @("### Before DuoShine: $Before", '```') + $lines + '```' | Add-Content $env:GITHUB_STEP_SUMMARY }
 exit [int]($script:wrong -gt 0)
