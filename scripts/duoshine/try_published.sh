@@ -17,6 +17,7 @@ bash -c "$command" | tail -5
 check "it is version $version" '[[ $(duoshine version) == "$version" ]]'
 check "its service runs" 'systemctl --user is-active --quiet duoshine.service'
 check "it answers" answers
+((fails == 0)) || { echo "-- what DuoShine and its service say"; systemctl --user --no-pager status duoshine.service | head -20; duoshine log 60 | cut -c1-200; ldd "$at/bin/sunshine" | grep "not found"; ls "$at/lib"; }
 check "it calls itself $version" '[[ $(duoshine status) == *"\"version\":\"$version\""* ]]'
 check "no program has a special right" '[[ -z $(getcap -r "$at" 2>/dev/null) ]]'
 check "its own Gamescope came along" '[[ -x $at/gamescope/gamescope ]]'
