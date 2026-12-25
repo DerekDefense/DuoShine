@@ -70,8 +70,8 @@ for line in lines("packets"):
     total += 1
     (source, sport), (target, dport), what, now = end(ends[1]), end(ends[2]), ends[3], part(float(m[1]))
     out = m[3] == "Out"
-    if m[2] == "lo" and not out:
-        continue  # on the way round it is seen twice
+    if m[2] == "lo" and out:
+        continue  # what the PC says to itself is only counted as it comes in
     remote, port, local = (target, dport, sport) if out else (source, sport, dport)
     proto = "tcp" if what.startswith("Flags") else "udp" if dport else re.sub(r"^HBH ", "", what).split(" ")[0].strip(",")
     size = re.search(r"length (\d+)", what) or re.search(r"\((\d+)\)$", what)
