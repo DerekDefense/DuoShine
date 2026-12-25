@@ -1,6 +1,6 @@
 # DuoShine from the inside
 
-For whoever carries on. What it is and how to use it: [README](../README.md). What was asked for: [DuoLight's brief](https://github.com/DerekDefense/DuoLight/blob/main/BRIEF.md).
+For developers. What it is and how to use it: [README](../README.md). What it talks to and stores: [Security and privacy](security.md).
 
 ## What was seen working, and where
 
@@ -42,7 +42,7 @@ Everything DuoShine changes in Sunshine's files is marked `duoshine` in a commen
 - The package is built on Ubuntu 24.04 because its C library is older than SteamOS's. Libraries that SteamOS lacks go along in `spare/` and are linked at every start only if they are still missing. Using ours in place of the system's kept the graphics driver from loading.
 - **Pushing to `main` changes nothing that people install.** `steamos.yml` builds the own Gamescope and the package, runs Sunshine's tests, plays, folds and records the traffic. `windows.yml` builds, installs and removes. `release.yml` is started by hand with a new number; see [Publishing](#publishing).
 - The old release "latest" holds the files of 1.0.0 since 25 December 2026, so that no old link leads to an old version, and won't follow later ones. Nothing uses "parts" any more; it can be deleted.
-- `steamos.yml` fetches DuoLight's probe from the branch it was developed on. Change the branch there when that is merged.
+- `steamos.yml` builds DuoLight's probe from DuoLight's default branch.
 - Gamescope only paints for others when something moves, and changes its size then. The capture allows for that. PipeWire's buffers in memory have to be accepted as `MemFd` too.
 - **A capture can end an ordinary Gamescope,** and Gaming Mode with it, though not with today's DuoShine as far as anyone has seen. Gamescope fetches the buffers for a capture on one thread and throws them away on another, without a lock. It died in two of five early trials on GitHub (runs 51709962178 and 51722000948), always as DuoShine let go of a capture or changed its size. Since then DuoShine pauses a capture before it lets go, and tries encoders only once in Gaming Mode. `steamos.yml`, started by hand with *measure*, starts, folds and leaves over and over, with a Gamescope that has no lock, as SteamOS's has none:
 

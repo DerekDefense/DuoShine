@@ -125,8 +125,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          repository: DerekDefense/DuoLight
-          ref: claude/epic-dijkstra-1udm7k
+          repository: DerekDefense/DuoLight # its default branch
           persist-credentials: false
       - run: |
           apt-get update -qq && apt-get install -y -qq libssl-dev libexpat1-dev libopus-dev >/dev/null

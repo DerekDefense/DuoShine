@@ -101,7 +101,7 @@ PyroWave isn't offered on Windows yet.
 
 ## Is it safe?
 
-**[Can I trust it?](https://github.com/DerekDefense/DuoLight/blob/claude/epic-dijkstra-1udm7k/TRUST.md)** says in plain words what it is made from, what was checked, what was found and what can't be known.
+[Security and privacy](docs/security.md) says what DuoShine is built from, whom it talks to, what it stores, and what has and hasn't been verified.
 
 Every release says which source it was built from, and GitHub signs that. To check a file you downloaded, on any computer with [GitHub's `gh`](https://cli.github.com):
 
