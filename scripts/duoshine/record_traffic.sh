@@ -26,10 +26,11 @@ in_pc part "pairing"; (probe pair "$(address pc)" 1234 & sleep 3; in_pc pair 123
 in_pc part "playing"
 probe play "$(address pc)" game=Desktop codec=hevc speed=60 screen=1336x940 megabits=20 seconds=20 change=sharpness:75 | tee "$out/playing"
 in_pc part "folding"
-probe play "$(address pc)" game=Desktop codec=hevc speed=60 screen=1336x940 megabits=20 seconds=3 folds=10 | tail -4 | tee "$out/folding"
+probe play "$(address pc)" game=Desktop codec=hevc speed=60 screen=1336x940 megabits=20 seconds=3 folds=10 | tail -8 | tee "$out/folding"
 in_pc part "afterwards"; sleep 45
 in_pc part "a web page, to prove the recorder"; in_pc web
 in_pc part "end"; in_pc finish
 sudo chmod -R a+rX "$out"
+answer=0; python3 -I scripts/duoshine/read_traffic.py "$out" || answer=$?
 grep -qx paired "$out/pairing" && grep -q "new picture after" "$out/playing" && grep -q "10 folds, 0 without" "$out/folding" || { echo "::error::DuoShine wasn't used the way it should have been, so the recording proves nothing"; exit 1; }
-python3 -I scripts/duoshine/read_traffic.py "$out"
+exit $answer
