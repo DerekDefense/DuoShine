@@ -35,13 +35,19 @@ class Plugin:
         return {"installed": True, "running": status.get("running", True) and "error" not in status, "address": await duoshine("address"),
                 "games": not (config / "no-games").exists(), "streams": status.get("streams", []), "pyrowave": status.get("pyrowave", False), "version": status.get("version", ""), "screen": await duoshine("screen", "state")}
 
-    async def pair(self, pin: str) -> bool:
-        if len(pin) != 4 or not pin.isdigit():
-            return False
+    async def waiting(self) -> list:
+        """Who is asking to be let in: id, name and address."""
         try:
-            return json.loads(await duoshine("pair", pin) or "{}").get("status") is True
+            return json.loads(await duoshine("waiting") or "[]")
         except ValueError:
-            return False
+            return []
+
+    async def pair(self, pin: str, device: str) -> str:
+        """What became of it, in a sentence."""
+        if len(pin) != 4 or not pin.isdigit() or not device:
+            return "Nobody was let in."
+        answer = await duoshine("pair", pin, device)
+        return answer.splitlines()[-1] if answer else "DuoShine doesn't answer."
 
     async def run(self, on: bool) -> None:
         await duoshine("start" if on else "stop")

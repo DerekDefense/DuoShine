@@ -24,7 +24,8 @@ start_shine() {
 	for _ in {1..80}; do grep -q "Configuration UI available" "$t/shine.log" && break; sleep 0.5; done; sleep 0.5
 }
 start_gamescope; shine --creds trial trial >/dev/null 2>&1; start_shine
-(timeout 40 "$probe" pair 127.0.0.1 1234 & sleep 3; curl --noproxy '*' -sk -u trial:trial -H 'Content-Type: application/json' -d '{"pin":"1234","name":"probe"}' https://127.0.0.1:47990/api/pin >/dev/null; wait) | tail -1
+echo '{"user": "trial", "password": "trial"}' >"$config/local.json"
+(timeout 40 "$probe" pair 127.0.0.1 1234 & sleep 3; bash "$at/bin/duoshine" pair 1234 </dev/null; wait) | tail -1
 
 gamescope_ends=0 shine_ends=0 done=0 captures=0
 for ((i = 1; i <= games; i++)); do

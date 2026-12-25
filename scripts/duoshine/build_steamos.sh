@@ -15,7 +15,7 @@ p=$out/package; mkdir -p "$p"/{bin,spare,share}
 cp build-steamos/sunshine "$p/bin/"; strip "$p/bin/sunshine"
 # A program with a special right (the optional HDR step) ignores LD_LIBRARY_PATH, but not a full path written into it.
 patchelf --set-rpath '/home/deck/.local/share/duoshine/lib' "$p/bin/sunshine"
-cp steamos/{duoshine,duoshine-games,duoshine-check,duoshine-extras,duoshine-screen} "$p/bin/"
+cp steamos/{duoshine,duoshine-games,duoshine-check,duoshine-extras,duoshine-screen,duoshine-pair} "$p/bin/"
 cp steamos/duoshine.service "$p/share/"
 DESTDIR=$out/install cmake --install build-steamos >/dev/null
 cp -r "$out/install/duoshine/share/sunshine" "$p/share/"

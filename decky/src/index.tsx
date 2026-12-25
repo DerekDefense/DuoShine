@@ -3,10 +3,12 @@ import { ButtonItem, ConfirmModal, DialogButton, Field, Focusable, PanelSection,
 import { FC, useEffect, useState } from "react";
 
 type Stream = { width: number; height: number; fps: number; kilobits: number; codec: string; encoder: string; hdr: boolean; bits: number; fullColour: boolean };
+type Waiting = { id: string; name: string; address: string };
 type State = { installed: boolean; running?: boolean; address?: string; games?: boolean; streams?: Stream[]; pyrowave?: boolean; version?: string; screen?: string };
 
 const getState = callable<[], State>("state");
-const pair = callable<[string], boolean>("pair");
+const getWaiting = callable<[], Waiting[]>("waiting");
+const pair = callable<[string, string], string>("pair");
 const run = callable<[boolean], void>("run");
 const restart = callable<[], void>("restart");
 const showGames = callable<[boolean], void>("show_games");
@@ -41,6 +43,38 @@ const Keypad: FC<{ done: (pin: string) => Promise<void> }> = ({ done }) => {
         {key("⌫", () => setPin(pin.slice(0, -1)))}
       </Focusable>
     </div>
+  );
+};
+
+/** Who is asking, and then their PIN. A PIN belongs to one device, so with several asking the owner says which one is theirs. */
+const Pairing: FC<{ done: () => void }> = ({ done }) => {
+  const [waiting, setWaiting] = useState<Waiting[]>([]);
+  const [chosen, setChosen] = useState<string>();
+
+  useEffect(() => {
+    const look = async () => setWaiting(await getWaiting());
+    look();
+    const clock = setInterval(look, 2000);
+    return () => clearInterval(clock);
+  }, []);
+
+  const device = waiting.length === 1 ? waiting[0] : waiting.find((d) => d.id === chosen);
+  if (!waiting.length)
+    return <PanelSectionRow><Field label="No device is asking" description="On the device, choose this PC and press Pair. It shows four digits, and appears here." /></PanelSectionRow>;
+  if (!device)
+    return (
+      <>
+        <PanelSectionRow><Field label="More than one is asking" description="Choose yours. Its address is in its Settings, under Wi-Fi, behind the network’s (i)." /></PanelSectionRow>
+        {waiting.map((d) => <PanelSectionRow key={d.id}><ButtonItem layout="below" onClick={() => setChosen(d.id)} description={d.address}>{d.name}</ButtonItem></PanelSectionRow>)}
+      </>
+    );
+  return (
+    <>
+      <PanelSectionRow><Field label={device.name} description={`${device.address} is asking. If that is your device, enter its PIN.`} /></PanelSectionRow>
+      <PanelSectionRow>
+        <Keypad key={device.id} done={async (pin) => { toaster.toast({ title: "DuoShine", body: await pair(pin, device.id) }); done(); }} />
+      </PanelSectionRow>
+    </>
   );
 };
 
@@ -83,13 +117,7 @@ const Panel: FC = () => {
       {state.running && (
         <PanelSection title="Pair a device">
           {pairing ? (
-            <PanelSectionRow>
-              <Keypad done={async (pin) => {
-                const ok = await pair(pin);
-                toaster.toast({ title: "DuoShine", body: ok ? "Paired. Your games are on the device now." : "That didn’t pair. Check the PIN on the device." });
-                if (ok) setPairing(false);
-              }} />
-            </PanelSectionRow>
+            <Pairing done={() => setPairing(false)} />
           ) : (
             <PanelSectionRow><ButtonItem layout="below" onClick={() => setPairing(true)} description="On the device, choose this PC and press Pair. It shows four digits.">Enter the PIN</ButtonItem></PanelSectionRow>
           )}

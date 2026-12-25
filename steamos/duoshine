@@ -1,7 +1,7 @@
 #!/bin/bash
 # DuoShine on SteamOS. Everything it has is in the home folder; `duoshine uninstall` takes it all away again.
 #   duoshine status            is it running, and what is streaming
-#   duoshine pair PIN          lets in the device that shows this PIN
+#   duoshine pair PIN          shows who is asking, and lets in the device that shows this PIN
 #   duoshine start | stop      now, and at every start of the PC
 #   duoshine games on | off    shows your Steam games one by one, or only Gaming Mode
 #   duoshine address           what to type on the device if it doesn't find this PC
@@ -56,8 +56,8 @@ run) # what the service starts
 	exec "$HERE/bin/sunshine" "$CONFIG/sunshine.conf" ;;
 status) if systemctl --user is-active --quiet $UNIT; then api GET /api/duoshine; else say '{"running": false}'; fi ;;
 pair)
-	[[ ${2:-} =~ ^[0-9]{4}$ ]] || { say "The PIN is the four digits your device shows."; exit 1; }
-	api POST /api/pin "{\"pin\": \"$2\", \"name\": \"DuoLight\"}" ;;
+	exec python3 "$HERE/bin/duoshine-pair" "$CONFIG/local.json" "${2:-none}" "${@:3}" ;;
+waiting) exec python3 "$HERE/bin/duoshine-pair" "$CONFIG/local.json" waiting ;; # for the panel
 link) link_libraries ;;
 start) systemctl --user enable --now $UNIT ;;
 stop) systemctl --user disable --now $UNIT ;;

@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Lets one waiting device in. `duoshine pair` starts it.   duoshine-pair LOGIN_FILE waiting | PIN [ID]
+
+A PIN always belongs to one device: with two of them waiting, the wrong one could use the owner's PIN to find its way in.
+So who is asking is shown first, and is chosen if there are several.
+"""
+import base64
+import json
+import ssl
+import sys
+import urllib.request
+
+
+def talk(login: dict, method: str, body: dict | None = None) -> dict:
+    request = urllib.request.Request("https://127.0.0.1:47990/api/pin", method=method, data=json.dumps(body).encode() if body else None)
+    request.add_header("Authorization", "Basic " + base64.b64encode(f"{login['user']}:{login['password']}".encode()).decode())
+    request.add_header("Content-Type", "application/json")
+    loose = ssl.create_default_context()  # this same PC, with its own certificate
+    loose.check_hostname, loose.verify_mode = False, ssl.CERT_NONE
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=loose))
+    return json.loads(direct.open(request, timeout=8).read())
+
+
+def plain(text: str) -> str:
+    """The name comes from whoever is asking, so only its letters are kept: nothing that could move a terminal's cursor."""
+    return "".join(c for c in text if c.isprintable()).strip()[:40] or "A device without a name"
+
+
+def main() -> int:
+    login, word, wanted = json.load(open(sys.argv[1])), sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None
+    try:
+        asking = [{"id": d["id"], "name": plain(d["name"]), "address": plain(d["address"])} for d in talk(login, "GET")["pairings"]]
+    except OSError as problem:
+        print(f"DuoShine doesn't answer ({problem}). Is it running?  duoshine start")
+        return 1
+    if word == "waiting":
+        print(json.dumps(asking))
+        return 0
+    if len(word) != 4 or not (word.isascii() and word.isdigit()):
+        print("The PIN is the four digits your device shows.")
+        return 1
+
+    human = sys.stdin.isatty()
+    if wanted:
+        chosen = next((d for d in asking if d["id"] == wanted), None)
+        if not chosen:
+            print("That device isn't asking any more.")
+            return 1
+    elif not asking:
+        print("No device is asking. On the device, choose this PC and press Pair, then type its PIN here.")
+        return 1
+    elif len(asking) == 1:
+        chosen = asking[0]
+        print(f"{chosen['name']} at {chosen['address']} is asking.")
+        if human and input("Is that your device? Type y to let it in: ").strip().lower() not in ("y", "yes"):
+            print("Nobody was let in.")
+            return 1
+    else:
+        print("More than one device is asking. Your device's address is in its Settings, under Wi-Fi, behind the network's (i).")
+        for number, d in enumerate(asking, 1):
+            print(f"  {number}  {d['name']} at {d['address']}")
+        answer = input("Which one is yours? Type its number, or nothing to let nobody in: ").strip() if human else ""
+        if not answer.isascii() or not answer.isdigit() or not 1 <= int(answer) <= len(asking):
+            print("Nobody was let in.")
+            return 1
+        chosen = asking[int(answer) - 1]
+
+    if talk(login, "POST", {"pairing_id": chosen["id"], "pin": word, "name": chosen["name"]}).get("status") is True:
+        print(f"The PIN went to {chosen['name']} at {chosen['address']}. If it is right, that device now says it is paired.")
+        return 0
+    print("That didn't work. Press Pair on the device again, and type the new PIN.")
+    return 1
+
+
+sys.exit(main())

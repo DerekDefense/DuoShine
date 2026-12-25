@@ -35,7 +35,9 @@ for _ in {1..80}; do grep -q "Configuration UI available" /tmp/sunshine.log && b
 echo "== what this system lacks: $(ldd bin/sunshine | grep 'not found' | tr '\n' ' ')"; pgrep -f bin/sunshine >/dev/null || { echo "DuoShine doesn't run:"; tail -5 /tmp/sunshine.log; }
 echo "== still the same while nobody plays"; games
 unset LD_LIBRARY_PATH
-(timeout 40 "$probe" pair 127.0.0.1 1234 & sleep 3; curl -sk -u trial:trial -H 'Content-Type: application/json' -d '{"pin":"1234","name":"probe"}' https://127.0.0.1:47990/api/pin; wait)
+echo '{"user": "trial", "password": "trial"}' >"$HOME/.config/duoshine/local.json"
+pair() { (timeout 40 "$probe" pair 127.0.0.1 1234 & sleep 3; bash bin/duoshine pair 1234 </dev/null; wait); }
+pair | tee /tmp/pairing; grep -qx paired /tmp/pairing || { echo "!! pairing failed"; fine=; }
 echo "== playing at the inner screen's size, then at the outer's without starting over"
 (sleep 5; games >/tmp/during) &
 timeout 60 "$probe" play 127.0.0.1 game=Desktop codec=hevc speed=30 screen=1336x940 megabits=20 seconds=5 change=sharpness:75 save=/tmp/last.hevc
