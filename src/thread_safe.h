@@ -251,25 +251,41 @@ namespace safe {
   public:
     using status_t = util::optional_t<T>;
 
-    queue_t(std::uint32_t max_elements = 32):
-        _max_elements {max_elements} {
+    /**
+     * @brief Behavior when raise() is called with the queue already at its bound.
+     */
+    enum class overflow_policy_e {
+      drop_oldest,  ///< Clear the queue and accept the new item (current default behavior)
+      reject  ///< Refuse the new item, leaving existing queued items intact
+    };
+
+    queue_t(std::uint32_t max_elements = 32, overflow_policy_e overflow = overflow_policy_e::drop_oldest):
+        _max_elements {max_elements},
+        _overflow_policy {overflow} {
     }
 
+    /**
+     * @brief Queue an item and wake whoever waits for one.
+     * @return True if the item was queued, false if the queue is stopped or rejects the item.
+     */
     template<class... Args>
-    void raise(Args &&...args) {
+    bool raise(Args &&...args) {
       std::lock_guard ul {_lock};
 
       if (!_continue) {
-        return;
+        return false;
       }
 
-      if (_queue.size() == _max_elements) {
+      if (_queue.size() >= _max_elements) {
+        if (_overflow_policy == overflow_policy_e::reject) {
+          return false;
+        }
         _queue.clear();
       }
 
       _queue.emplace_back(std::forward<Args>(args)...);
-
       _cv.notify_all();
+      return true;
     }
 
     bool peek() {
@@ -341,6 +357,7 @@ namespace safe {
     std::condition_variable _cv;
 
     std::vector<T> _queue;
+    overflow_policy_e _overflow_policy;
   };
 
   template<class T>
