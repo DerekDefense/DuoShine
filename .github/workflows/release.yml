@@ -79,7 +79,7 @@ jobs:
             printf '%s\n\n' "$CHANGES"
             echo "**SteamOS:** in Desktop Mode, in Konsole:"
             printf '\n```bash\ncurl -fsSL https://raw.githubusercontent.com/%s/v%s/steamos/install.sh | bash\n```\n\n' "$GITHUB_REPOSITORY" "$VERSION"
-            echo "**Windows:** the installer below. It builds, and nobody has checked it yet."
+            echo "**Windows:** the installer below. Installing and removing it was tried on GitHub's machines, playing not yet, and nothing on a real PC. The README says what to know if you have Sunshine."
             printf '\nBuilt from %s in [this run](%s/%s/actions/runs/%s). To check that a file is what came out of it:\n\n```bash\ngh attestation verify duoshine-steamos.tar.gz --repo %s\n```\n\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_REPOSITORY"
             echo '```'; (cd files && sha256sum -- *); echo '```'
           } >notes.md

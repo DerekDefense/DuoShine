@@ -17,6 +17,7 @@ For whoever carries on. What it is and how to use it: [README](../README.md). Wh
 | DuoShine killed in the middle of a game: Steam and games get their sizes back at its next start | container, real Gamescope |
 | A mouse and a click from the device reach the game through the own Gamescope, and a controller appears as a PlayStation 5 one | GitHub, on every change (`steamos.yml`), with real virtual devices |
 | `duoshine-games` | container, on a made-up Steam folder |
+| Updating the published 1.0.0 with its pairings kept, installing afresh, pairing, `duoshine web`, uninstalling with each answer | GitHub, on every change: `try_install.sh`, with a real systemd and DuoLight's probe |
 | The Decky panel | builds. Never opened in Steam |
 
 Not seen anywhere yet: a real SteamOS, the encoders of a real card, pictures handed over on the card (DMA-BUF) for VA-API, Vulkan or PyroWave, a game that draws in HDR itself, a controller's rumble, lights and motion, Windows.
@@ -30,6 +31,8 @@ Everything DuoShine changes in Sunshine's files is marked `duoshine` in a commen
 - `src/pyrowave_encode.*`, `third-party/pyrowave`: video format 100. One frame is 8 bytes (width, height, HDR, 0; 16 bits each, little-endian) and one PyroWave packet.
 - `src/platform/linux/gamescopegrab.cpp`: Gaming Mode. Gamescope offers its output, no larger than asked for, so DuoShine asks for the size at which the game in it is exactly right, and cuts off the rest.
 - `steamos/`: the package, `install.sh`, the `duoshine` command, the own screen, the Gamescope patch. `decky/`: the panel. `windows/`: the screen on Windows.
+- The settings page's password: `duoshine run` makes a new one at every start and keeps it, with the hash Sunshine checks it against, in `$XDG_RUNTIME_DIR/duoshine`, which is memory and readable only by the owner. Sunshine is told where through its own setting `credentials_file`. Its state file then holds only the paired devices. A password changed in the settings page lasts until the next start.
+- `steamos/duoshine-filter`: what `duoshine check` and `duoshine log` print goes through it. It takes out the home folder, the names of the account, the PC and paired devices, and IP and hardware addresses. Whatever else is to be shown to others belongs through it too.
 - SteamOS's session, for the own screen: `gamescope-session.service` refuses to be restarted by hand and gives Gamescope five seconds, so `duoshine screen` ends `gamescope-session.target` and the login screen starts anew. SteamOS counts sessions shorter than a minute and sets Steam up afresh after three, so none is ended sooner than that.
 - `scripts/duoshine/`: how it is built and tried. The workflows only call these.
 

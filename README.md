@@ -42,12 +42,12 @@ If the terminal doesn't know `duoshine`, use `~/.local/bin/duoshine`.
 | --- | --- |
 | `duoshine status` | is it running, and what is streaming |
 | `duoshine games off` | show only Gaming Mode on the device, not each game |
-| `duoshine web` | name and password for all of Sunshine's settings at https://localhost:47990 |
-| `duoshine check` | what this PC can do, in Desktop Mode also what it could the last time in Gaming Mode. Changes nothing, and has nothing private in it |
-| `duoshine log` | the last messages |
+| `duoshine web` | name and password for all of Sunshine's settings at https://localhost:47990. The password is a new one at every start and never lies on the disk |
+| `duoshine check` | what this PC can do, in Desktop Mode also what it could the last time in Gaming Mode. Changes nothing, and takes out your account's and PC's names and all addresses, so that you can share it |
+| `duoshine log` | the last messages, with the same taken out. `duoshine log --unfiltered` shows them as they are |
 | `duoshine stop` | off until `duoshine start` |
 | `duoshine update` | says which version is the newest, and asks before it installs it. Nothing else ever changes the version |
-| `duoshine uninstall` | takes all of it away again |
+| `duoshine uninstall` | takes all of it away again. If you used the optional extra below, it asks whether to remove that too |
 
 ### The panel
 
@@ -65,7 +65,7 @@ SteamOS gives Gaming Mode's picture to other programs in ordinary colour only, h
 duoshine screen on      # in Desktop Mode. Then return to Gaming Mode
 ```
 
-Or use the switch in the panel, in Gaming Mode itself. Gaming Mode then runs on a screen that exists only for your device: its exact size and speed, with HDR. **The TV stays dark meanwhile, and a running game is closed.** Without it, streaming works from the TV as usual, in SDR. The way back is the switch, `duoshine screen off`, or restarting the PC.
+Or use the switch in the panel, in Gaming Mode itself. Gaming Mode then runs on a screen that exists only for your device: its exact size and speed, with HDR. **The TV stays dark meanwhile, and a running game is closed,** so while Gaming Mode runs, the command and the panel ask first. Without it, streaming works from the TV as usual, in SDR. The way back is the switch, `duoshine screen off`, or restarting the PC.
 
 Moving Gaming Mode means logging in anew, which SteamOS does by itself in a few seconds. Right after a start it waits until Steam has run for a minute, because SteamOS takes a Steam that ends sooner for a broken one.
 
