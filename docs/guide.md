@@ -1,0 +1,134 @@
+# User guide
+
+Installation and the first steps are in the [README](../README.md#installation).
+
+- [SteamOS](#steamos): commands, panel, HDR, DualSense, Desktop Mode
+- [Windows](#windows): a screen in the shape of your device
+- [Switching from Sunshine](#switching-from-sunshine), and back
+- [Updating and uninstalling](#updating-and-uninstalling)
+- [Troubleshooting](#troubleshooting)
+
+## SteamOS
+
+DuoShine is installed in `~/.local/share/duoshine`, its settings are in `~/.config/duoshine`, and it runs as a service of your user account.
+
+### Commands
+
+If the terminal doesn't know `duoshine`, use `~/.local/bin/duoshine`.
+
+| Command | |
+| --- | --- |
+| `duoshine status` | shows whether DuoShine is running and what is streaming |
+| `duoshine pair 1234` | pairs the device that shows these digits |
+| `duoshine start`, `duoshine stop` | turns DuoShine on or off, also for later starts of the PC |
+| `duoshine games on`, `off` | shows your Steam games one by one, or only Gaming Mode |
+| `duoshine address` | shows the PC's address, if the device doesn't find it |
+| `duoshine web` | shows the name and password for all settings at https://localhost:47990. The password changes at every start |
+| `duoshine screen on`, `off` | turns the [virtual screen with HDR](#hdr-and-the-virtual-screen) on or off |
+| `duoshine extras` | shows the [optional extra](#dualsense) |
+| `duoshine check` | shows what the PC supports. Changes nothing |
+| `duoshine log` | shows the latest messages |
+| `duoshine update` | looks for a new version, and asks before installing it |
+| `duoshine uninstall` | removes DuoShine |
+
+`duoshine check` and `duoshine log` remove names and addresses, so that the output can be shared.
+
+### The panel in Gaming Mode
+
+With [Decky Loader](https://decky.xyz) installed:
+
+1. Turn on *Developer Mode* in Decky's settings.
+2. Choose *Developer, Install Plugin from ZIP File*.
+3. Choose `~/.local/share/duoshine/share/DuoShine-decky.zip`.
+
+![The panel during a game, and while pairing](images/duoshine-panel.jpg)
+
+*Preview of the panel. Its look inside Steam may differ slightly.*
+
+The panel uses the commands above. If Decky stops working after a SteamOS update, streaming still works.
+
+### HDR and the virtual screen
+
+SteamOS passes Gaming Mode's picture to other programs without HDR. For HDR, DuoShine can run Gaming Mode on a virtual screen that has the size, frame rate and HDR of your device. It uses its own copy of Gamescope for that.
+
+```bash
+duoshine screen on
+```
+
+Run it in Desktop Mode and return to Gaming Mode, or use the switch in the panel.
+
+- **The TV stays dark** while the virtual screen is on.
+- **Gaming Mode restarts,** which closes a running game. The command and the panel ask first.
+- **To go back,** use `duoshine screen off`, the switch in the panel, or restart the PC.
+- **If it fails,** SteamOS's own Gaming Mode returns by itself, and `duoshine screen` shows why. The setting is cleared at every start of the PC, and SteamOS's files are not changed.
+- Shortly after a start, the change waits until Steam has run for a minute, because SteamOS resets Steam after several very short sessions.
+
+Without the virtual screen, streaming works in SDR and the TV keeps showing the game.
+
+### DualSense
+
+By default, games see a standard controller with rumble. To pass on the touchpad, motion, lights and adaptive triggers of a DualSense, run:
+
+```bash
+duoshine extras dualsense
+```
+
+It adds one system rule, which needs your password, and explains it first. `duoshine extras dualsense off` removes it. A SteamOS update may remove it too. In that case, run the command again.
+
+### Desktop Mode
+
+DuoShine captures Gaming Mode. To stream the desktop too, open the settings (`duoshine web`) and choose another capture method under *Configuration, Audio/Video*. The one for Gaming Mode is `gamescope`.
+
+## Windows
+
+The settings are at https://localhost:47990. At the first start, choose a name and a password there, unless they were kept from Sunshine.
+
+### A screen in the shape of your device
+
+Windows needs a virtual display driver for this. [`duoshine-screen.ps1`](../windows/duoshine-screen.ps1), also part of each [release](https://github.com/DerekDefense/DuoShine/releases/latest), sets up the free, signed [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) with the sizes of iPhone Duo and iPad Pro, and HDR. It asks before installing the driver. In PowerShell as administrator:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\duoshine-screen.ps1
+```
+
+`-Undo` restores the previous settings.
+
+## Switching from Sunshine
+
+Only one of the two can run at a time.
+
+### On SteamOS
+
+Turn Sunshine off. It can stay installed, and keeps its settings and paired devices:
+
+| Installed as | Turn off | Turn on again, after `duoshine stop` |
+| --- | --- | --- |
+| Flatpak (Discover) | quit it from its tray icon, and remove it from *System Settings, Autostart* | start it from the menu |
+| service | `systemctl --user disable --now sunshine` (newer versions: `app-dev.lizardbyte.app.Sunshine`) | the same with `enable` |
+| Decky plugin | its switch in Quick Access | the same switch |
+
+DuoShine has its own settings and identity. Your devices show it as another PC, which has to be paired once.
+
+### On Windows
+
+DuoShine replaces Sunshine. It uses the same folder and service, and appears as "Sunshine" in the list of installed apps.
+
+1. Uninstall Sunshine in *Settings, Apps*. If you are asked whether to delete its folder, choose **No** to keep your settings, password and paired devices. This step is important if Sunshine was installed from an `.msi` file: otherwise its program stays in place.
+2. Install DuoShine.
+
+To return, uninstall "Sunshine" (which is now DuoShine), choose **No** again, and install Sunshine. To remove everything, delete `C:\Program Files\Sunshine` after uninstalling.
+
+## Updating and uninstalling
+
+- **SteamOS:** `duoshine update` and `duoshine uninstall`. Uninstalling removes the program, its settings and its pairings. Remove the panel in Decky's own list.
+- **Windows:** install the new version over the old one, or uninstall "Sunshine" in *Settings, Apps*.
+
+DuoShine never updates by itself.
+
+## Troubleshooting
+
+- **The device doesn't find the PC:** both must be on the same network. Enter the PC's address on the device (`duoshine address`).
+- **DuoShine isn't running after a start:** in rare cases it ends in the first second. Its service starts it again after five seconds.
+- **Gaming Mode restarts when a game starts or the device is folded:** SteamOS's Gamescope has a fault that capturing its picture can trigger. DuoShine avoids it, and it didn't occur in 360 folds in a test, but it can't be ruled out. The virtual screen isn't affected. Please [report it](https://github.com/DerekDefense/DuoShine/issues) with the output of `duoshine check`.
+- **Windows doesn't find programs by name after uninstalling:** the uninstaller, which comes from Sunshine, can damage the last entry of the *Path* variable if it ends in `\`. Open *Edit the system environment variables, Environment Variables, Path* under *System variables*, and replace a `"` at the end of the last line with `\`.
+- **Other settings:** see [Sunshine's documentation](README.md#sunshines-documentation).

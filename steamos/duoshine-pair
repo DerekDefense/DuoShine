@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lets one waiting device in. `duoshine pair` starts it.   duoshine-pair LOGIN_FILE waiting | PIN [ID]
 
-A PIN always belongs to one device: with two of them waiting, the wrong one could use the owner's PIN to find its way in.
+A PIN always belongs to one device: with two of them waiting, the wrong one could use the other's PIN to find its way in.
 So who is asking is shown first, and is chosen if there are several.
 """
 import base64

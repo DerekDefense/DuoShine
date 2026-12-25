@@ -1,4 +1,4 @@
-"""The part of the panel that runs beside Decky. It only calls the `duoshine` command, as the owner would, with no rights of its own."""
+"""The part of the panel that runs beside Decky. It only calls the `duoshine` command, as a user would, with no rights of its own."""
 import asyncio
 import json
 import os

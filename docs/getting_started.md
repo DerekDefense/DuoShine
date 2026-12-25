@@ -26,7 +26,7 @@ Binaries can be found in the [latest release][latest-release].
 Docker images are available on [Dockerhub.io](https://hub.docker.com/repository/docker/lizardbyte/sunshine)
 and [ghcr.io](https://github.com/orgs/LizardByte/packages?repo_name=sunshine).
 
-See [Docker](../DOCKER_README.md) for more information.
+See [Docker](https://github.com/LizardByte/Sunshine/blob/v2026.516.143833/DOCKER_README.md) for more information.
 
 ### FreeBSD
 

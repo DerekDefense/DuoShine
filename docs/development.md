@@ -1,0 +1,122 @@
+# Development
+
+What DuoShine is and how to use it: [README](../README.md) and [user guide](guide.md).
+
+## Structure
+
+Every change to Sunshine's own files is marked `duoshine` in a comment. `git diff v2026.516.143833 -- src` shows them all, once Sunshine's tags are fetched.
+
+| Path | Contents |
+| --- | --- |
+| `src/duoshine.*` | the interface for clients: `/serverinfo` contains `<DuoShine>1</DuoShine>`, and `GET` and `POST /duoshine/stream` on the port for paired devices read and change the running stream (`width`, `height`, `fps`, `kilobits`, `protection`; `hdr` is read only). `/api/duoshine` on the settings port gives the same to the panel and the command |
+| `src/video.cpp`, `src/stream.cpp` | a running stream accepts a new configuration. Only the encoder is replaced, and the capture if needed. Frame numbers continue, so the client sees no loss |
+| `src/pyrowave_encode.*`, `third-party/pyrowave` | PyroWave, video format 100. A frame is 8 bytes (width, height, HDR, 0; 16 bits each, little-endian) followed by one PyroWave packet |
+| `src/platform/linux/gamescopegrab.cpp` | capture of Gaming Mode. Gamescope offers its output, not larger than requested, so DuoShine requests the size at which the game has exactly the right size, and crops the rest |
+| `steamos/` | the package: installer, `duoshine` command, virtual screen, patch for Gamescope |
+| `decky/` | the panel in Gaming Mode |
+| `windows/` | the virtual display on Windows |
+| `scripts/duoshine/` | building and testing. The workflows only call these scripts |
+| `SUNSHINE.json` | the Sunshine version DuoShine is based on, and the security fixes brought over since |
+
+## Test coverage
+
+| What | Where |
+| --- | --- |
+| Pairing, game list, H.264 and HEVC | Linux container, software encoder |
+| Size, frame rate, bitrate and error correction changed during a stream, without loss | container: 107 to 190 ms with X11, 11 ms on the virtual screen, about 500 ms with a standard Gamescope |
+| The SteamOS package on current Arch Linux with Gamescope 3.17.4: pairing, playing, resizing, restoring | GitHub, on every change |
+| Capture of Gamescope 3.16.20 and 3.17.3 with a 4K output, pixel for pixel | container, software Vulkan driver, for which Gamescope needed a test-only change |
+| HDR10 from the patched Gamescope: format and colours | container, with PyroWave and an SDR program |
+| PyroWave: 4:4:4 and 4:2:0, 10 bits, HDR and SDR | container, frames read from memory |
+| 200 folds in a session with HEVC, 80 each with PyroWave and on the virtual screen | container; 40 on GitHub, on every change |
+| `duoshine screen`: switching, falling back, undoing, Desktop Mode | container and GitHub, with SteamOS's own session files. Gamescope, Steam and the login screen are stand-ins |
+| Restoring sizes after DuoShine was stopped during a game | container |
+| Mouse and controller input on the virtual screen | GitHub, on every change |
+| Updating from 1.0.0, installing, pairing, uninstalling | GitHub, on every change |
+| Network traffic | GitHub, on every change |
+| Sunshine's own tests | GitHub, on every change. Those that need a mouse or a graphics card are skipped |
+| Windows: installing with and without Sunshine, keeping settings, uninstalling, returning to Sunshine | GitHub's Windows Server 2025, silent installation |
+
+**Not covered:** SteamOS hardware, hardware encoders, capture through DMA-BUF, games that output HDR themselves, a controller's rumble, lights and motion, the panel inside Steam, and streaming from Windows.
+
+## Building
+
+- **SteamOS:** `scripts/duoshine/build_steamos.sh OUT` on Ubuntu 24.04. `.github/workflows/steamos.yml` lists the packages it needs. Ubuntu 24.04 is used because its C library is older than SteamOS's.
+- **Windows and other systems:** as [Sunshine](building.md).
+- **Tests:**
+
+  ```bash
+  cmake -B build-tests -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTS=ON -DBUILD_DOCS=OFF -DSUNSHINE_ENABLE_CUDA=OFF -DSUNSHINE_ENABLE_TRAY=OFF
+  ninja -C build-tests test_sunshine
+  cd build-tests/tests && ./test_sunshine
+  ```
+
+## Workflows
+
+| Workflow | What it does |
+| --- | --- |
+| *SteamOS* | builds the package and the patched Gamescope, runs all tests, and records the network traffic. It fails if DuoShine contacts anything but the client and the local network's discovery |
+| *Windows* | builds, installs and uninstalls |
+| *Release* | runs both, then publishes. Started by hand |
+| *Published* | installs, updates and uninstalls the published release as described in the README, and verifies its signatures |
+| *Sunshine* | compares `SUNSHINE.json` with Sunshine's security advisories every day, and opens an issue if a fix is missing |
+
+Pushing to `main` doesn't change what users install. Actions are pinned to commits.
+
+## Publishing a release
+
+1. Update [CHANGELOG.md](../CHANGELOG.md).
+2. Run *Actions, Release* on `main`, with the new number and a short summary.
+
+The workflow builds everything from scratch and runs all tests. It then has GitHub attest the files, writes the version and checksum into `steamos/install.sh` and the version into the README, tags that commit, publishes the release, and moves `main` to it. If `main` is protected or has moved on, merge the tag into it by hand.
+
+A number is used once. `duoshine update` fetches the installer from the tag of the newest release, and that installer accepts only its own package.
+
+## Updating Sunshine
+
+To bring over a single fix, apply it with `git show COMMIT -- src tests | patch -p1`, keep its author, name the original commit, run the tests, and add it to `SUNSHINE.json`. To take over a whole version:
+
+```bash
+git remote add sunshine https://github.com/LizardByte/Sunshine
+git fetch sunshine --tags && git merge vYYYY.MMDD.HHMMSS
+```
+
+Then update `release` and `commit` in `SUNSHINE.json`, and remove the fixes that are now included.
+
+These files of Sunshine were moved or removed. Keep them that way if a merge brings them back:
+
+- its README is `docs/sunshine.md`;
+- its workflows, issue forms and other automation in `.github`;
+- `docker/`, `DOCKER_README.md`, `.dockerignore`, `crowdin.yml`, `.readthedocs.yaml`, `gh-pages-template/` and `docs/maintainers/`, which only concern LizardByte's own services.
+
+The six security fixes of September 2026 differ from Sunshine's commits only in that they are adapted to the older code around them, and that control messages are also checked for their length before they are read (`control_message_fits` in `src/stream.cpp`). In Gaming Mode, the right to read screens is dropped at once, as it isn't needed there.
+
+## Design decisions
+
+- **Gaming Mode is asked, not replaced.** Games get the client's size through the same message Steam uses for its own resolution setting. That needs no special rights, and the TV keeps showing the game. The price is SDR.
+- **The virtual screen is optional,** because the TV stays dark while it is on.
+- **The virtual screen can't lock anyone out.** Its switch is a file in `/run`, which is empty after a start. Every start of the patched Gamescope is on trial for a minute, and SteamOS's own returns if it fails.
+- **Libraries that SteamOS lacks** are in `spare/`, and are linked at every start only if they are missing. Using them in place of the system's kept the graphics driver from loading.
+- **PyroWave is offered only if its library works** on the graphics card.
+- **The password of the settings page** is generated by `duoshine run` and kept, with its hash, in `$XDG_RUNTIME_DIR/duoshine`, which is in memory and readable only by the user. Sunshine finds it through its setting `credentials_file`. A password changed in the settings page lasts until the next start.
+- **Output meant for sharing** goes through `steamos/duoshine-filter`, which removes names and addresses.
+- **HDR capture of the TV was removed.** It needed far-reaching rights on the PC.
+
+## Known issues
+
+- **Gamescope can end when a capture ends or changes its size,** and Gaming Mode with it. Gamescope allocates and frees the buffers of a capture in different threads, without a lock. DuoShine pauses a capture before it ends it, and tries encoders only once in Gaming Mode. *SteamOS*, started by hand with *measure*, counts how often it happens with an unpatched Gamescope:
+
+  | DuoShine | Games | Folds | Captures | Gamescope ended | DuoShine ended |
+  | --- | --- | --- | --- | --- | --- |
+  | before the change | 60 | 138 | 343 | 35 | 21 |
+  | now | 60 | 360 | 968 | 0 | 0 |
+
+  Gamescope's own reaction to a new size remains as a possible cause. The patched Gamescope has a lock.
+- **DuoShine rarely ends in the first second,** in 1 of 120 first starts of version 1.0.0 and in none of 120 of 1.0.1 (run 51852560282). A thread accesses invalid memory while the main thread is still initialising. The cause isn't known. Virtual controllers are created at about that time.
+- **DuoShine doesn't start without PipeWire.** SteamOS always has it. Checking the result of `pw_thread_loop_new` in `src/platform/linux/pipewire.cpp` would fix it.
+- **Audio:** Sunshine uses PulseAudio's connection from two threads without its lock, which could end or freeze it as a game ended. DuoShine adds the lock (`lock_t` in `src/platform/linux/audio.cpp`).
+- **Windows:** DuoShine uses Sunshine's installer, with its name, folder, service and firewall rules. Three issues come from it:
+  - Installed over an `.msi` version of Sunshine, the `.exe` leaves the old program in place without an error. Sunshine has to be uninstalled first.
+  - `update-path.bat remove` turns a `\` at the end of PATH into `"`.
+  - Uninstalled silently, the folder stays, with `config` in it.
+- **Gamescope of Ubuntu 26.04** hangs with PipeWire 1.6 when it is captured. Valve has fixed this since.

@@ -19,7 +19,7 @@
 
 | Previous                      |                                            Next |
 |:------------------------------|------------------------------------------------:|
-| [Docker](../DOCKER_README.md) | [Gamestream Migration](gamestream_migration.md) |
+| [Docker](https://github.com/LizardByte/Sunshine/blob/v2026.516.143833/DOCKER_README.md) | [Gamestream Migration](gamestream_migration.md) |
 
 </div>
 

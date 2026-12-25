@@ -144,7 +144,7 @@ jobs:
       # One that runs without a graphics card stands in for it
       - run: bash scripts/duoshine/try_in_docker.sh duoshine-steamos/duoshine-steamos.tar.gz duo-probe/duo-probe duoshine-gamescope/test/gamescope
 
-  # Updating from 1.0.0, installing afresh, pairing and uninstalling, as an owner does it with a terminal.
+  # Updating from 1.0.0, installing afresh, pairing and uninstalling, as a user does it with a terminal.
   install:
     needs: [build, probe]
     runs-on: ubuntu-24.04

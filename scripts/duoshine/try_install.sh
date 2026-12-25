@@ -1,5 +1,5 @@
 #!/bin/bash
-# Installs the published 1.0.0, updates it to a new package, installs that one afresh, pairs, and uninstalls, as an owner would.
+# Installs the published 1.0.0, updates it to a new package, installs that one afresh, pairs, and uninstalls, as a user would.
 # For a machine with a systemd user session and PipeWire, as an ordinary user who may use sudo.   try_install.sh PACKAGE.tar.gz [PROBE]
 set -uo pipefail
 package=$(realpath "$1") probe=${2:+$(realpath "$2")}

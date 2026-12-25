@@ -2,7 +2,7 @@
 """Has Sunshine published a security advisory or a release that DuoShine doesn't have yet?
 
 Compares SUNSHINE.json with what Sunshine publishes. For .github/workflows/sunshine.yml, which runs it every day.
-Ends with 1 if an advisory is open. With `--issue` it also opens an issue for it, once, so that the owner gets a mail.
+Ends with 1 if an advisory is open. With `--issue` it also opens an issue for it, once, so that the maintainer gets a mail.
 A newer release alone is only mentioned: Sunshine makes many, and what matters in them is announced as an advisory.
 """
 import json
@@ -55,7 +55,7 @@ if still_open and "--issue" in sys.argv:
     for a in still_open:
         if a["ghsa_id"] not in known:
             github(f"repos/{repository}/issues", "-f", f"title=Sunshine has a security fix that DuoShine lacks: {a['ghsa_id']}", "-f",
-                   f"body={a['html_url']}\n\nSunshine calls it {a.get('severity')}. DuoShine contains {ours['release']}. To close this, bring the fix over (docs/duoshine.md says how), and note it in SUNSHINE.json.")
+                   f"body={a['html_url']}\n\nSunshine calls it {a.get('severity')}. DuoShine contains {ours['release']}. To close this, bring the fix over (docs/development.md says how), and note it in SUNSHINE.json.")
 for a in still_open:
     print(f"::error::DuoShine lacks Sunshine's fix for {a['ghsa_id']}: {a['html_url']}")
 sys.exit(1 if still_open else 0)

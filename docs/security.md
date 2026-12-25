@@ -14,21 +14,21 @@ A scheduled workflow looks every day for new security fixes in Sunshine. Changes
 
 ## Network traffic
 
-All traffic of a test PC was recorded, packet by packet, while DuoShine was idle, pairing, streaming and folding ([run 51786165739](https://github.com/DerekDefense/DuoShine/actions/runs/51786165739), version 1.0.0). It talked only to the device it was streaming to, and announced itself on the local network.
+All traffic of a test PC was recorded, packet by packet, while DuoShine was idle, pairing, streaming and folding ([run 51857422921](https://github.com/DerekDefense/DuoShine/actions/runs/51857422921), version 1.0.1). It talked only to the device it was streaming to, and announced itself on the local network.
 
 | With whom | Purpose | Sent | Received |
 | --- | --- | --- | --- |
-| the device | server information and pairing (47989) | 5.1 kB | 4.4 kB |
-| the device | games, start, stop and changes, encrypted (47984) | 96.4 kB | 56.7 kB |
+| the device | server information and pairing (47989) | 5.7 kB | 4.6 kB |
+| the device | games, start, stop and changes, encrypted (47984) | 105.6 kB | 62.2 kB |
 | the device | stream setup (48010) | 2.0 kB | 5.7 kB |
-| the device | video (47998) | 14.9 MB | 1.4 kB |
+| the device | video (47998) | 20.0 MB | 1.4 kB |
 | the device | audio (48000) | 3.5 MB | 1.4 kB |
-| the device | control and controller input (47999) | 5.3 kB | 18.3 kB |
-| the device | ICMP at the end of a game | 112 B | 2.2 kB |
+| the device | control and controller input (47999) | 5.2 kB | 17.9 kB |
+| the device | ICMP at the end of a game | 112 B | 2.8 kB |
 | the local network | discovery, sent by the system's mDNS service (5353) | 1.2 kB | 0 |
 | **anyone else** | | **nothing** | **nothing** |
 
-It sent nothing during five idle minutes. Every change to the source repeats this test (`scripts/duoshine/record_traffic.sh`). The recording doesn't cover Steam, SteamOS or Decky, which have traffic of their own, nor DuoShine on Windows.
+It sent nothing during five idle minutes. No packet was lost in the recording. Every change to the program repeats this test (`scripts/duoshine/record_traffic.sh`). The recording doesn't cover Steam, SteamOS or Decky, which have traffic of their own, nor DuoShine on Windows.
 
 The only connection to the internet is `duoshine update`, which asks GitHub for the newest version when you run it.
 

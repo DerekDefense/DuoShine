@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="sunshine.png"  alt="Sunshine icon"/>
+  <img src="../sunshine.png"  alt="Sunshine icon"/>
   <h1 align="center">Sunshine</h1>
   <h4 align="center">Self-hosted game stream host for Moonlight.</h4>
 </div>
@@ -506,7 +506,7 @@ Thank you to all the contributors who have helped make Sunshine better!
 
 | Previous |                                       Next |
 |:---------|-------------------------------------------:|
-|          | [Getting Started](docs/getting_started.md) |
+|          | [Getting Started](getting_started.md) |
 
 </div>
 

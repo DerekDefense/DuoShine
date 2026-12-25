@@ -46,7 +46,7 @@ const Keypad: FC<{ done: (pin: string) => Promise<void> }> = ({ done }) => {
   );
 };
 
-/** Who is asking, and then their PIN. A PIN belongs to one device, so with several asking the owner says which one is theirs. */
+/** Who is asking, and then their PIN. A PIN belongs to one device, so with several asking the user says which one is theirs. */
 const Pairing: FC<{ done: () => void }> = ({ done }) => {
   const [waiting, setWaiting] = useState<Waiting[]>([]);
   const [chosen, setChosen] = useState<string>();

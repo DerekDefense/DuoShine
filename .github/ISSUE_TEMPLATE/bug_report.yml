@@ -1,0 +1,28 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: DuoShine version, placeholder: "1.0.1" }
+    validations: { required: true }
+  - type: input
+    id: pc
+    attributes: { label: Operating system and graphics card, placeholder: "SteamOS 3.10, Radeon 9070 XT" }
+    validations: { required: true }
+  - type: input
+    id: client
+    attributes: { label: Client and device, placeholder: "DuoLight 1.0.1 on iPhone Duo" }
+    validations: { required: true }
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: On SteamOS, the output of `duoshine check` and `duoshine log`. Names and addresses are removed, but please read it before you paste it.
+      render: text

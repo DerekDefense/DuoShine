@@ -12,7 +12,7 @@
 
 | Previous                              |                          Next |
 |:--------------------------------------|------------------------------:|
-| [Getting Started](getting_started.md) | [Docker](../DOCKER_README.md) |
+| [Getting Started](getting_started.md) | [Docker](https://github.com/LizardByte/Sunshine/blob/v2026.516.143833/DOCKER_README.md) |
 
 </div>
 
