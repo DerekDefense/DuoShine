@@ -97,6 +97,7 @@ PyroWave isn't offered on Windows yet.
 ## Choices you may wonder about
 
 - **Gaming Mode is asked, not replaced.** Games are given the device's shape with the same message Steam uses for its own resolution setting, and the bars beside the game are cut off. That needs no rights and nothing installed, and the TV keeps showing the game. The price is SDR.
+- **Gaming Mode could still end, very rarely, as a game starts or you fold.** SteamOS's Gamescope has a fault that any program taking its picture can touch. Early versions of DuoShine did, and Gaming Mode would have restarted and closed the game. Today's never did in 360 folds and 968 captures, but that isn't proof. If it happens to you, please run `duoshine check`; DuoShine's own screen doesn't have the fault.
 - **Its own screen is a switch, not the standard,** because the TV goes dark. HDR is worth that to some and not to others.
 - **PyroWave's library is loaded only if it works** on the card, and offered only then.
 - **Pairing, certificates and encryption are Sunshine's,** untouched.

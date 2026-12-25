@@ -3,14 +3,10 @@ name: Measure
 # Does DuoShine end an ordinary Gamescope, one without DuoShine's own lock, as SteamOS has it? Today's DuoShine, and the one
 # from before captures were let go gently, to show that this can catch it. Nothing depends on it; run it by hand.
 on:
-  push:
-    branches: [main]
-    paths: [".github/workflows/measure.yml"]
   workflow_dispatch:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   probe:
@@ -66,10 +62,9 @@ jobs:
         with: { path: now, persist-credentials: false, submodules: false }
       - uses: actions/download-artifact@v6
         with: { name: duo-probe }
-      - uses: actions/download-artifact@v6
-        with: { name: duoshine-gamescope, run-id: "51739772666", github-token: "${{ github.token }}", path: gs }
       - run: |
-          mkdir package && tar -xzf out/duoshine-steamos.tar.gz -C package; chmod +x duo-probe gs/ordinary/gamescope
+          mkdir package && tar -xzf out/duoshine-steamos.tar.gz -C package; mkdir -p gs/ordinary
+          curl -fsSL -o gs/ordinary/gamescope https://github.com/$GITHUB_REPOSITORY/releases/download/parts/gamescope-ordinary; chmod +x duo-probe gs/ordinary/gamescope
           sudo sysctl -q -w net.ipv4.ip_local_reserved_ports=47984-48010
           docker run --rm --privileged -v "$PWD:/w" -w /w archlinux:latest bash -c '
             pacman -Syu --noconfirm --needed gamescope pipewire pipewire-pulse wireplumber dbus vulkan-swrast mesa xorg-xwayland python ffmpeg curl opus expat openssl inetutils which procps-ng >/dev/null
