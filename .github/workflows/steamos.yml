@@ -86,7 +86,8 @@ jobs:
         with: { persist-credentials: false }
       - run: |
           git clone -q --depth 1 -b jupiter-main/gamescope https://github.com/Jovian-Experiments/pkgbuilds-mirror "$RUNNER_TEMP/valve"
-          sudo scripts/duoshine/try_session.sh "$RUNNER_TEMP/valve"
+          docker run --rm --privileged -v "$PWD:/w:ro" -v "$RUNNER_TEMP/valve:/valve:ro" ubuntu:24.04 bash -c '
+            apt-get update -qq && apt-get install -y -qq systemd dbus dbus-user-session python3 curl gawk procps >/dev/null 2>&1; /w/scripts/duoshine/try_session.sh /valve'
 
   offer:
     needs: build
