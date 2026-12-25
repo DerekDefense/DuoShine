@@ -20,13 +20,11 @@ gaming-mode) # as in try_gamescope.sh, with SteamOS's name service beside it
 	DISPLAY=:1 SDL_VIDEODRIVER=x11 SDL_RENDER_DRIVER=software SDL_AUDIODRIVER=dummy stay game ffplay -loglevel error -fs -an -f lavfi -i testsrc2=size=1336x940:rate=60
 	sleep 2 ;;
 start) # with the settings the installer writes, except for the encoder, as there is no graphics card
-	cp -r /w/trial/package "$at"; bash "$at/bin/duoshine" link
+	cp -r /w/trial/package "$at"; for word in link login; do bash "$at/bin/duoshine" $word; done
 	printf '%s\n' 'sunshine_name = gaming-pc' 'capture = gamescope' 'upnp = disabled' 'origin_web_ui_allowed = pc' 'encoder = software' 'hevc_mode = 2' >"$config/sunshine.conf"
 	cd "$at" || exit 1
 	export CONFIGURATION_DIRECTORY=$config LD_LIBRARY_PATH=$at/lib DISPLAY=$(sed -n 's/^DISPLAY=//p' /tmp/gs-env | head -1)
-	bin/sunshine "$config/sunshine.conf" --creds trial trial >/dev/null 2>&1
-	echo '{"user": "trial", "password": "trial"}' >"$config/local.json"
-	stay sunshine bin/sunshine "$config/sunshine.conf"
+	stay sunshine bin/sunshine "$config/sunshine.conf" "credentials_file=$XDG_RUNTIME_DIR/duoshine/sunshine.json"
 	for _ in {1..80}; do grep -q "Configuration UI available" /tmp/sunshine.log && break; sleep 0.5; done ;;
 pair) bash "$at/bin/duoshine" pair "$2" </dev/null ;;
 web) curl -fsS -m 20 -o /dev/null -w 'the web page answered with %{http_code}\n' https://example.com/; sleep 2 ;;

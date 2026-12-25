@@ -17,7 +17,7 @@ cp /proc/$$/fd/$files/* /tmp/valve/; valve=/tmp/valve
 [[ -s $valve/gamescope-session.service ]] || { echo "Valve's files aren't there"; exit 1; }
 cp "$valve"/*.service "$valve"/*.target "$units/"
 cp "$valve"/{gamescope-session,steam-launcher,steam-short-session-tracker} /usr/lib/steamos/; cp "$valve/start-gamescope-session" /tmp/bin/; chmod +x /usr/lib/steamos/* /tmp/bin/*
-cp "$here/steamos/duoshine-screen" "$to/bin/"; cp "$here/steamos/gamescope/gamescope-on-own-screen" "$to/gamescope/path/gamescope"
+cp "$here"/steamos/duoshine{,-screen} "$to/bin/"; cp "$here/steamos/gamescope/gamescope-on-own-screen" "$to/gamescope/path/gamescope"
 printf '[Autologin]\nRelogin=true\n' >/etc/sddm.conf.d/zz.conf
 touch "$HOME/.steam/registry.vdf"
 
@@ -43,7 +43,8 @@ chmod +x /tmp/bin/* "$to/gamescope/gamescope" "$to/gamescope/path/gamescope"
 /usr/lib/systemd/systemd --user --unit=basic.target >/tmp/manager.log 2>&1 & manager=$!; sleep 3
 systemctl --user set-environment PATH="$PATH" DUOSHINE_TRIAL=6
 login_screen() { while :; do start-gamescope-session >>/tmp/session.log 2>&1; [[ -e /tmp/desktop ]] && exit; sleep 0.5; done; }
-screen() { bash "$to/bin/duoshine-screen" "$@"; }
+screen() { bash "$to/bin/duoshine-screen" "$@" </dev/null; }              # as the panel does it, which has asked already
+seated() { echo "$1" | script -qec "bash $to/bin/duoshine $2" /dev/null; } # as if someone sat in front of it
 older() { touch -d '2 minutes ago' /tmp/steamos-short-session-start; }     # as if Steam had been running for a while
 fails=0
 is() { # what, wanted, seconds to wait
@@ -55,6 +56,8 @@ check() { if eval "$2"; then echo "ok    $1"; else echo "WRONG $1"; fails=$((fai
 login_screen & login=$!; is "a normal start" STOCK
 if ((fails)); then echo "Nothing starts here, so there is nothing to try."; tail -15 /tmp/manager.log; tail -5 /tmp/session.log; systemctl --user --no-pager list-jobs 2>&1 | head; exit 1; fi
 check "SteamOS refuses a restart of its session by hand" '! systemctl --user restart gamescope-session.service 2>/dev/null'
+older; said=$(seated n "screen on 1336x940@120"); sleep 2
+check "in a terminal 'on' asks, and a no changes nothing" '[[ $said == *"A running game is closed"*"Nothing was changed."* && $(screen state) == off ]]'; is "after the no" STOCK
 older; screen on 1336x940@120; is "after 'on'" OWN
 check "it was given the made-up screen and SteamOS's own words" 'grep -q "OWN .*--xwayland-count 2.*--backend headless -W 1336 -H 940 -r 120 --hdr-enabled" /tmp/ran'
 sleep 7; check "after its trial the mark is gone" '[[ ! -e /run/user/0/duoshine-screen.trial ]]'
@@ -71,11 +74,17 @@ kill $clock
 rm /tmp/mode-OWN; older; screen on 1336x940@120; is "on again" OWN; sleep 7; older
 rm -rf "${to:?}/gamescope"; systemctl --user stop gamescope-session.target; is "DuoShine deleted while on" STOCK
 mkdir -p "$to/gamescope/path"; cp "$here/steamos/gamescope/gamescope-on-own-screen" "$to/gamescope/path/gamescope"; sed 's/NAME:-STOCK/NAME:-OWN/' /tmp/bin/gamescope >"$to/gamescope/gamescope"; chmod +x "$to/gamescope/gamescope" "$to/gamescope/path/gamescope"; older; screen off >/dev/null; sleep 1
+older; seated y "screen on 1336x940@120" >/dev/null; is "'on' in a terminal, after a yes" OWN; sleep 7; older
+said=$(seated n "screen off"); sleep 2; check "'off' asks too, and a no changes nothing" '[[ $said == *"Nothing was changed."* && $(screen state) == 1336x940@120 ]]'; is "after the no" OWN
+touch "$to/bin/sunshine"; said=$(seated n uninstall); check "so does uninstalling, and a no keeps everything" '[[ $said == *"Nothing was changed."* && -e $to/bin/duoshine && $(screen state) == 1336x940@120 ]]'; is "after the no" OWN
+older; seated y "screen off" >/dev/null; is "'off' in a terminal, after a yes" STOCK
 echo "-- Desktop Mode"; older; touch /tmp/desktop; systemctl --user stop gamescope-session.target; wait $login
-screen on 1336x940@120 | sed 's/^/      /'; check "'on' starts nothing there" '! systemctl --user is-active --quiet gamescope-session.service'
+said=$(seated "" "screen on 1336x940@120"); check "nothing is asked there" '[[ $said == *"Ready. Return to Gaming Mode now"* ]]'; check "'on' starts nothing there" '! systemctl --user is-active --quiet gamescope-session.service'
 rm /tmp/desktop; login_screen & login=$!; is "back to Gaming Mode" OWN; older
 touch /tmp/desktop; systemctl --user stop gamescope-session.target; wait $login; screen off | sed 's/^/      /'; rm /tmp/desktop; login_screen & is "off in Desktop Mode, then back" STOCK
 rm /etc/sddm.conf.d/zz.conf; older; screen on 1336x940@120 | sed 's/^/      /'; check "without automatic login nothing is ended" 'systemctl --user is-active --quiet steam-launcher.service && [[ $(cat /tmp/now) == STOCK ]]'
 check "Steam was never set up afresh" '! ls -d $HOME/dot-steam.bak.* 2>/dev/null'
+printf '[Autologin]\nRelogin=true\n' >/etc/sddm.conf.d/zz.conf; older; screen off >/dev/null; is "off again" STOCK; older; screen on 1336x940@120; is "on once more" OWN; sleep 7; older
+seated y uninstall | sed 's/^/      /'; is "uninstalled in a terminal, after a yes" STOCK; check "nothing is left" '[[ ! -e $to ]]'
 echo "short sessions counted at the end: $(cat /tmp/steamos-short-session-tracker 2>/dev/null | wc -l)"
 touch /tmp/desktop; kill $manager 2>/dev/null; echo "$fails wrong"; exit $((fails > 0))

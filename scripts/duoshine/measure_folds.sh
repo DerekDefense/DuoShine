@@ -9,9 +9,9 @@ mkdir -p "$HOME/.local/share" "$HOME/.config/duoshine/sunshine" "$XDG_RUNTIME_DI
 config=$HOME/.config/duoshine; at=$HOME/.local/share/duoshine
 eval "$(dbus-launch --sh-syntax)"
 pipewire >/dev/null 2>&1 & sleep 1; wireplumber >/dev/null 2>&1 & pipewire-pulse >/dev/null 2>&1 & sleep 1
-bash "$at/bin/duoshine" link
+for word in link login; do bash "$at/bin/duoshine" $word; done
 printf '%s\n' 'sunshine_name = Trial' 'capture = gamescope' 'encoder = software' 'hevc_mode = 2' 'upnp = disabled' 'origin_web_ui_allowed = pc' 'min_log_level = 1' >"$config/sunshine.conf"
-shine() { (cd "$at" && CONFIGURATION_DIRECTORY=$config LD_LIBRARY_PATH=$at/lib DISPLAY=$(<"$t/display") exec bin/sunshine "$config/sunshine.conf" "$@"); }
+shine() { (cd "$at" && CONFIGURATION_DIRECTORY=$config LD_LIBRARY_PATH=$at/lib DISPLAY=$(<"$t/display") exec bin/sunshine "$config/sunshine.conf" "credentials_file=$XDG_RUNTIME_DIR/duoshine/sunshine.json"); }
 
 start_gamescope() {
 	"$gamescope" --backend headless -W 3840 -H 2160 -w 1920 -h 1080 -r 60 --xwayland-count 2 -- bash -c "echo \$DISPLAY >$t/display; exec sleep 9000" >"$t/gamescope.log" 2>&1 & gs=$!
@@ -23,8 +23,7 @@ start_shine() {
 	shine >"$t/shine.log" 2>&1 & ds=$!
 	for _ in {1..80}; do grep -q "Configuration UI available" "$t/shine.log" && break; sleep 0.5; done; sleep 0.5
 }
-start_gamescope; shine --creds trial trial >/dev/null 2>&1; start_shine
-echo '{"user": "trial", "password": "trial"}' >"$config/local.json"
+start_gamescope; start_shine
 (timeout 40 "$probe" pair 127.0.0.1 1234 & sleep 3; bash "$at/bin/duoshine" pair 1234 </dev/null; wait) | tail -1
 
 gamescope_ends=0 shine_ends=0 done=0 captures=0

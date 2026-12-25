@@ -27,8 +27,9 @@ def plain(text: str) -> str:
 
 
 def main() -> int:
-    login, word, wanted = json.load(open(sys.argv[1])), sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None
+    word, wanted = sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None
     try:
+        login = json.load(open(sys.argv[1]))
         asking = [{"id": d["id"], "name": plain(d["name"]), "address": plain(d["address"])} for d in talk(login, "GET")["pairings"]]
     except OSError as problem:
         print(f"DuoShine doesn't answer ({problem}). Is it running?  duoshine start")

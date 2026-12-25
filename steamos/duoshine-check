@@ -1,6 +1,6 @@
 #!/bin/bash
-# Says what this PC offers for streaming, above all whether Gaming Mode's picture can be had in HDR. Reads only. The answer
-# has no names or addresses in it, so it can be shared as it is.
+# Says what this PC offers for streaming, above all whether Gaming Mode's picture can be had in HDR. Reads only. Names
+# and addresses are taken out by duoshine-filter, through which `duoshine check` sends all of this.
 line() { printf '%-26s %s\n' "$1" "${2:-unknown}"; }
 echo "DuoShine check, $(date -u +%Y-%m-%d)"
 line "DuoShine" "$(cat "$HOME/.local/share/duoshine/share/VERSION" 2>/dev/null)"

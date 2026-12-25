@@ -24,18 +24,16 @@ games() { for d in :0 :1 :2 :3; do printf '%s ' "$d"; DISPLAY=$d xwininfo -root 
 echo "== the screens games see before"; games
 pw-dump | python3 -c 'import json, sys; [print(n["info"]["props"].get("node.name"), json.dumps((n["info"].get("params") or {}).get("EnumFormat"))[:900]) for n in json.load(sys.stdin) if (n.get("info") or {}).get("props", {}).get("node.name") == "gamescope"]'
 
-bash "$HOME/.local/share/duoshine/bin/duoshine" link
+for word in link login; do bash "$HOME/.local/share/duoshine/bin/duoshine" $word; done
 printf '%s\n' 'sunshine_name = Trial' 'capture = gamescope' 'encoder = software' 'hevc_mode = 2' 'upnp = disabled' 'origin_web_ui_allowed = pc' 'min_log_level = 1' >"$HOME/.config/duoshine/sunshine.conf"
 cd "$HOME/.local/share/duoshine"
 export CONFIGURATION_DIRECTORY=$HOME/.config/duoshine LD_LIBRARY_PATH=$PWD/lib DISPLAY=$(sed -n 's/^DISPLAY=//p' /tmp/gs-env | head -1)
 [[ -n $DISPLAY ]] || export DISPLAY=:0
-bin/sunshine "$HOME/.config/duoshine/sunshine.conf" --creds trial trial >/dev/null 2>&1
-bin/sunshine "$HOME/.config/duoshine/sunshine.conf" >/tmp/sunshine.log 2>&1 &
+bin/sunshine "$HOME/.config/duoshine/sunshine.conf" "credentials_file=$XDG_RUNTIME_DIR/duoshine/sunshine.json" >/tmp/sunshine.log 2>&1 &
 for _ in {1..80}; do grep -q "Configuration UI available" /tmp/sunshine.log && break; sleep 0.5; done; sleep 1
 echo "== what this system lacks: $(ldd bin/sunshine | grep 'not found' | tr '\n' ' ')"; pgrep -f bin/sunshine >/dev/null || { echo "DuoShine doesn't run:"; tail -5 /tmp/sunshine.log; }
 echo "== still the same while nobody plays"; games
 unset LD_LIBRARY_PATH
-echo '{"user": "trial", "password": "trial"}' >"$HOME/.config/duoshine/local.json"
 pair() { (timeout 40 "$probe" pair 127.0.0.1 1234 & sleep 3; bash bin/duoshine pair 1234 </dev/null; wait); }
 pair | tee /tmp/pairing; grep -qx paired /tmp/pairing || { echo "!! pairing failed"; fine=; }
 echo "== playing at the inner screen's size, then at the outer's without starting over"

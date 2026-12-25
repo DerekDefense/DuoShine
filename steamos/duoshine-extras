@@ -12,7 +12,7 @@ Let your DualSense be a DualSense
   To undo it: duoshine extras dualsense off
   SteamOS may drop the file in an update. If the touchpad stops working after one, do this again.
 TEXT
-	if [[ ${2:-} == off ]]; then sudo rm -f /etc/udev/rules.d/60-duoshine.rules; else
+	if [[ ${2:-} == off ]]; then sudo rm -f /etc/udev/rules.d/60-duoshine.rules || { echo "Nothing was changed."; exit 1; }; else
 		ask "Go ahead?" || exit 0
 		echo 'KERNEL=="uhid", TAG+="uaccess", OPTIONS+="static_node=uhid"' | sudo tee /etc/udev/rules.d/60-duoshine.rules >/dev/null
 	fi

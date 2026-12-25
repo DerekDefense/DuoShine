@@ -55,17 +55,24 @@ main() {
 		echo "\`duoshine extras hdr\` is no more, and the special right it gave is taken back. For HDR: duoshine screen on"
 	fi
 	"$to/bin/duoshine" link
-	# For the panel in Gaming Mode; `duoshine web` shows it. Written down only once DuoShine itself has taken it, so that a
-	# second run mends what a first one couldn't finish.
-	if [[ ! -f $config/local.json ]] || ! grep -q '"username"' "$config/sunshine/sunshine_state.json" 2>/dev/null; then
-		local password said; password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(18))')
-		if ! said=$(cd "$to" && CONFIGURATION_DIRECTORY=$config LD_LIBRARY_PATH=$to/lib "$to/bin/sunshine" "$config/sunshine.conf" --creds duoshine "$password" 2>&1) ||
-			! grep -q '"username"' "$config/sunshine/sunshine_state.json" 2>/dev/null; then
-			echo "DuoShine is in place but doesn't start on this PC:"; tail -5 <<<"${said//"$password"/…}"
-			echo "Nothing else was changed. \`duoshine uninstall\` takes it away again, and running this once more tries again."
-			exit 1
-		fi
-		(umask 077; printf '{"user": "duoshine", "password": "%s"}\n' "$password" >"$config/local.json")
+	# DuoShine 1.0.0 kept one password for its settings page, in a file, and its hash beside the paired devices. Now every
+	# start makes a new one, in memory only (`duoshine web`). The devices stay paired.
+	rm -f "$config/local.json"
+	python3 - "$config/sunshine/sunshine_state.json" <<-'PY'
+		import json, os, sys
+		path = sys.argv[1]
+		try: state = json.load(open(path))
+		except (OSError, ValueError): state = {}
+		if any([state.pop(word, None) for word in ("username", "salt", "password")]):
+		    os.umask(0o077)
+		    with open(path + ".new", "w") as file: json.dump(state, file, indent=4)
+		    os.replace(path + ".new", path)
+	PY
+	local said
+	if ! said=$(cd "$to" && CONFIGURATION_DIRECTORY=$config LD_LIBRARY_PATH=$to/lib "$to/bin/sunshine" "$config/sunshine.conf" --version 2>&1); then
+		echo "DuoShine is in place but doesn't start on this PC:"; tail -5 <<<"$said"
+		echo "Nothing else was changed. \`duoshine uninstall\` takes it away again, and running this once more tries again."
+		exit 1
 	fi
 	systemctl --user daemon-reload
 	systemctl --user enable duoshine.service

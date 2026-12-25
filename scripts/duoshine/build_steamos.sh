@@ -18,7 +18,7 @@ p=$out/package; mkdir -p "$p"/{bin,spare,share}
 cp build-steamos/sunshine "$p/bin/"; strip "$p/bin/sunshine"; patchelf --remove-rpath "$p/bin/sunshine"
 echo "${DUOSHINE_VERSION:-test build $(git rev-parse --short=8 HEAD)}" >"$p/share/VERSION"
 [[ -z $gamescope ]] || tar -xzf "$gamescope" -C "$p"
-cp steamos/{duoshine,duoshine-games,duoshine-check,duoshine-extras,duoshine-screen,duoshine-pair,duoshine-update} "$p/bin/"
+cp steamos/{duoshine,duoshine-games,duoshine-check,duoshine-extras,duoshine-filter,duoshine-screen,duoshine-pair,duoshine-update} "$p/bin/"
 cp steamos/duoshine.service "$p/share/"
 DESTDIR=$out/install cmake --install build-steamos >/dev/null
 cp -r "$out/install/duoshine/share/sunshine" "$p/share/"

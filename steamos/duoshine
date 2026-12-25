@@ -7,28 +7,32 @@
 #   duoshine address           what to type on the device if it doesn't find this PC
 #   duoshine web               name and password for the full settings at https://localhost:47990
 #   duoshine check             what this PC can do, for a report. Changes nothing
-#   duoshine screen on | off   Gaming Mode on a screen made for your device, with HDR (restarts Gaming Mode)
+#   duoshine screen on | off   Gaming Mode on a screen made for your device, with HDR (restarts Gaming Mode, and asks first)
 #   duoshine extras            optional steps that need your password, each explained first
 #   duoshine update            says which version is the newest, and asks before installing it
-#   duoshine log | version | uninstall
+#   duoshine log               the last messages, without names and addresses (log --unfiltered shows them)
+#   duoshine version | uninstall
 set -uo pipefail
 : "${HOME:?}"
 HERE=$HOME/.local/share/duoshine
 CONFIG=$HOME/.config/duoshine
 UNIT=duoshine.service
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+LOGIN=$XDG_RUNTIME_DIR/duoshine # in memory, and only for this account
 say() { printf '%s\n' "$*"; }
 
-# Talks to the running DuoShine, with the password made at installation. It never leaves this PC.
+# Talks to the running DuoShine, with the password of this start. It never leaves this PC.
 api() { # METHOD PATH [JSON]
-	python3 - "$CONFIG/local.json" "$@" <<'PY'
+	python3 - "$LOGIN/login.json" "$@" <<'PY'
 import base64, json, ssl, sys, urllib.request
-login = json.load(open(sys.argv[1]))
 method, path, body = sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None
 request = urllib.request.Request("https://127.0.0.1:47990" + path, method=method, data=body.encode() if body else None)
-request.add_header("Authorization", "Basic " + base64.b64encode(f"{login['user']}:{login['password']}".encode()).decode())
 request.add_header("Content-Type", "application/json")
 loose = ssl.create_default_context(); loose.check_hostname = False; loose.verify_mode = ssl.CERT_NONE  # this same PC, with its own certificate
-try: print(urllib.request.urlopen(request, context=loose, timeout=5).read().decode())
+try:
+    login = json.load(open(sys.argv[1]))
+    request.add_header("Authorization", "Basic " + base64.b64encode(f"{login['user']}:{login['password']}".encode()).decode())
+    print(urllib.request.urlopen(request, context=loose, timeout=5).read().decode())
 except Exception as problem: print(json.dumps({"error": str(problem)})); sys.exit(1)
 PY
 }
@@ -46,20 +50,38 @@ link_libraries() {
 	done
 }
 
+# A new name and password for the settings page at every start, so that none lies on the disk. Sunshine only gets its salted
+# hash, written as its own save_user_creds does, in a file of its own beside its list of paired devices.
+new_login() {
+	mkdir -p "$LOGIN" && chmod 700 "$LOGIN" && python3 - "$LOGIN" <<'PY'
+import hashlib, json, os, secrets, sys
+os.umask(0o077)
+password, salt = secrets.token_urlsafe(18), secrets.token_hex(8)
+hashed = hashlib.sha256((password + salt).encode()).digest()[::-1].hex().upper()  # Sunshine writes it back to front
+for name, what in ("sunshine", {"username": "duoshine", "salt": salt, "password": hashed}), ("login", {"user": "duoshine", "password": password}):
+    with open(f"{sys.argv[1]}/{name}.json", "w") as file: json.dump(what, file)
+PY
+}
+
+# What can be shown to others: without names and addresses.
+filter() { python3 "$HERE/bin/duoshine-filter" "$CONFIG"; }
+
 case ${1:-help} in
 run) # what the service starts
 	link_libraries
+	new_login || exit 1 # never without one: then anybody at this PC could choose it
 	python3 "$HERE/bin/duoshine-games" "$CONFIG" || true
 	cd "$HERE" || exit 1
 	# In Gaming Mode nobody has a terminal, so its answers are written down for `duoshine check` in Desktop Mode.
-	(sleep 60; if pgrep gamescope >/dev/null; then bash "$HERE/bin/duoshine-check" >"$CONFIG/check-in-gaming-mode.txt" 2>/dev/null; fi) &
+	(sleep 60; if pgrep gamescope >/dev/null; then bash "$HERE/bin/duoshine-check" 2>/dev/null | filter >"$CONFIG/check-in-gaming-mode.txt"; fi) &
 	export CONFIGURATION_DIRECTORY=$CONFIG LD_LIBRARY_PATH=$HERE/lib
-	exec "$HERE/bin/sunshine" "$CONFIG/sunshine.conf" ;;
+	exec "$HERE/bin/sunshine" "$CONFIG/sunshine.conf" "credentials_file=$LOGIN/sunshine.json" ;;
 status) if systemctl --user is-active --quiet $UNIT; then api GET /api/duoshine; else say '{"running": false}'; fi ;;
 pair)
-	exec python3 "$HERE/bin/duoshine-pair" "$CONFIG/local.json" "${2:-none}" "${@:3}" ;;
-waiting) exec python3 "$HERE/bin/duoshine-pair" "$CONFIG/local.json" waiting ;; # for the panel
+	exec python3 "$HERE/bin/duoshine-pair" "$LOGIN/login.json" "${2:-none}" "${@:3}" ;;
+waiting) exec python3 "$HERE/bin/duoshine-pair" "$LOGIN/login.json" waiting ;; # for the panel
 link) link_libraries ;;
+login) new_login ;; # for the trials, which start the program by themselves
 start) systemctl --user enable --now $UNIT ;;
 stop) systemctl --user disable --now $UNIT ;;
 restart) systemctl --user restart $UNIT ;;
@@ -67,24 +89,36 @@ games)
 	case ${2:-} in on) rm -f "$CONFIG/no-games" ;; off) touch "$CONFIG/no-games" ;; *) say "duoshine games on, or off"; exit 1 ;; esac
 	systemctl --user try-restart $UNIT ;;
 address) ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1 ;;
-web) python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print("https://localhost:47990\nname:", d["user"], "\npassword:", d["password"])' "$CONFIG/local.json" ;;
-log) journalctl --user -u $UNIT -n "${2:-80}" --no-pager -o cat ;;
-check)
+web)
+	[[ -f $LOGIN/login.json ]] && systemctl --user is-active --quiet $UNIT || { say "DuoShine isn't running, and has a password only while it does. duoshine start"; exit 1; }
+	python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print("https://localhost:47990\nname:", d["user"], "\npassword:", d["password"], "\nThe password is a new one at every start.")' "$LOGIN/login.json" ;;
+log)
+	show=filter; [[ ${2:-} != --unfiltered ]] || { show=cat; shift; }
+	journalctl --user -u $UNIT -n "${2:-80}" --no-pager -o cat | $show ;;
+check) {
 	bash "$HERE/bin/duoshine-check"
-	if ! pgrep gamescope >/dev/null && [[ -s $CONFIG/check-in-gaming-mode.txt ]]; then say "" "The last time Gaming Mode ran" "=============================="; cat "$CONFIG/check-in-gaming-mode.txt"; fi ;;
+	if ! pgrep gamescope >/dev/null && [[ -s $CONFIG/check-in-gaming-mode.txt ]]; then say "" "The last time Gaming Mode ran" "=============================="; cat "$CONFIG/check-in-gaming-mode.txt"; fi; } | filter ;;
 extras) exec bash "$HERE/bin/duoshine-extras" "${@:2}" ;;
 screen) exec bash "$HERE/bin/duoshine-screen" "${@:2}" ;;
 version) cat "$HERE/share/VERSION" 2>/dev/null || say "unknown" ;;
 update) exec bash "$HERE/bin/duoshine-update" ;;
 uninstall)
-	[[ ! -f ${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/duoshine-screen ]] || bash "$HERE/bin/duoshine-screen" off
+	flag=$XDG_RUNTIME_DIR/duoshine-screen rules=/etc/udev/rules.d/60-duoshine.rules
+	[[ ! -f $flag ]] || bash "$HERE/bin/duoshine-screen" off
+	[[ ! -f $flag ]] || exit 1 # it asked, and the answer was no
+	if [[ -t 0 && -e $rules ]]; then
+		say "\`duoshine extras dualsense\` wrote one file outside your home folder: $rules"
+		read -r -p "Remove it too? That needs your password. [y/N] " answer
+		[[ $answer != [yY]* ]] || bash "$HERE/bin/duoshine-extras" dualsense off >/dev/null
+	fi
 	systemctl --user disable --now $UNIT 2>/dev/null
 	rm -f "$HOME/.config/systemd/user/$UNIT" "$HOME/.local/bin/duoshine"; systemctl --user daemon-reload
+	rm -rf "${LOGIN:?}"
 	# Only ever these two folders, spelled out, and only if they are really ours.
 	[[ ! -f $HOME/.local/share/duoshine/bin/sunshine ]] || rm -rf "${HOME:?}/.local/share/duoshine"
 	if [[ ${2:-} == --keep-pairings ]]; then say "Gone. Your pairings and settings are still in $CONFIG."
 	else [[ ! -f $HOME/.config/duoshine/sunshine.conf ]] || rm -rf "${HOME:?}/.config/duoshine"; say "Gone, with its pairings and settings."; fi
 	[[ ! -d $HOME/homebrew/plugins/DuoShine ]] || say "The Decky panel is still there. Remove it in Decky's own list, under Plugins."
-	[[ ! -e /etc/udev/rules.d/60-duoshine.rules ]] || say "One optional file is left: sudo rm /etc/udev/rules.d/60-duoshine.rules" ;;
-*) sed -n '2,13p' "$0" | sed 's/^# \?//' ;;
+	[[ ! -e $rules ]] || say "One optional file is left: sudo rm $rules" ;;
+*) sed -n '2,14p' "$0" | sed 's/^# \?//' ;;
 esac

@@ -1,0 +1,77 @@
+#!/bin/bash
+# Installs the published 1.0.0, updates it to a new package, installs that one afresh, pairs, and uninstalls, as an owner would.
+# For a machine with a systemd user session and PipeWire, as an ordinary user who may use sudo.   try_install.sh PACKAGE.tar.gz [PROBE]
+set -uo pipefail
+package=$(realpath "$1") probe=${2:+$(realpath "$2")}
+cd "$(dirname "$0")/../.."
+fails=0 at=$HOME/.local/share/duoshine config=$HOME/.config/duoshine rules=/etc/udev/rules.d/60-duoshine.rules
+state=$config/sunshine/sunshine_state.json; work=$(mktemp -d); trap 'rm -rf "${work:?}"' EXIT
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} PATH=$HOME/.local/bin:$PATH DUO_PROBE=$work/probe
+memory=$XDG_RUNTIME_DIR/duoshine
+check() { if eval "$2"; then echo "ok    $1"; else echo "WRONG $1"; fails=$((fails + 1)); fi; }
+answers() { for _ in {1..60}; do curl -sk -o /dev/null https://127.0.0.1:47990 && return; sleep 0.5; done; return 1; }
+seated() { echo "$1" | script -qec "$2" /dev/null; } # as if someone sat in front of it
+password() { duoshine web | awk '/^password:/ {print $2}'; }
+login() { curl -sk -o /dev/null -w '%{http_code}' -u "duoshine:$1" https://127.0.0.1:47990/api/clients/list; }
+devices() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["root"]["named_devices"])' "$state" 2>/dev/null; } # nothing before the first
+pair() { local what=$1 # with the real thing where there is one
+	[[ -n $probe ]] || { echo "-- no probe here, so nothing is paired"; return; }
+	(timeout 40 "$probe" pair 127.0.0.1 1234 & sleep 3; duoshine pair 1234 </dev/null; wait) | tee "$work/pairing"; check "$what" 'grep -qx paired "$work/pairing"'
+}
+
+echo "== duoshine-filter, with made-up names"
+mkdir -p "$work/made-up/sunshine"; echo 'sunshine_name = Den-PC' >"$work/made-up/sunshine.conf"
+echo '{"root": {"named_devices": [{"name": "Mika’s Duo"}, {"name": "60"}]}}' >"$work/made-up/sunshine/sunshine_state.json"
+filtered() { python3 steamos/duoshine-filter "$work/made-up" /home/deck deck steamdeck <<<"$1"; }
+goes() { local from=$1 to=$2; check "'$from' becomes '$to'" '[[ $(filtered "$from") == "$to" ]]'; }
+stays() { goes "$1" "$1"; }
+goes "/home/deck/x, /run/media/deck/SD, deck@steamdeck, SteamDeck.local" "~/x, /run/media/<account>/SD, <account>@<computer>, <computer>.local"
+goes "devicename -- Mika’s Duo at Den-PC" "devicename -- <device> at <computer>"
+goes "[192.168.178.23]:47998, fe80::1ff:fe23:4567:890a%wlan0, 2001:db8::17: Ping" "[<address>]:47998, <address>%wlan0, <address>: Ping"
+goes "AA:bb:CC:dd:EE:ff dev_AA_BB_CC_DD_EE_FF enx001122334455" "<address> dev_<address> enx<address>"
+stays "Steam Deck, SteamOS 3.10 20261201.1, deckhand, 2670x1878@120, 60 fps, hevc_vaapi, radeonsi, 0x1002:0x7550"
+stays "2026.516.143833, version 25.2.0.1, v1.2.3.4, 580.95.05, 6.11.11-valve12-1-neptune, 12:34:56, 0000:03:00.0, std::dead, 127.0.0.1"
+
+echo "== 1.0.0 as it was published, then updated"
+curl -fsSL https://raw.githubusercontent.com/DerekDefense/DuoShine/v1.0.0/steamos/install.sh | bash | tail -4
+check "1.0.0 runs" 'answers && [[ $(duoshine version) == 1.0.0 ]]'
+pair "a device is paired with 1.0.0"; echo "# mine" >>"$config/sunshine.conf"
+old=$(sed -nE 's/.*"password": "([^"]*)".*/\1/p' "$config/local.json") before=$(devices)
+check "the paired device is in its list" '[[ -z $probe || -n $before ]]'
+check "it has a password on the disk" '[[ -n $old && $(login "$old") == 200 ]]'
+bash steamos/install.sh "$package" | tail -4
+check "the new one runs" 'answers && [[ $(duoshine version) == "$(tar -xOzf "$package" share/VERSION)" && $(duoshine status) == *version* ]]'
+no_password() { ! grep -rqF -e "$1" -e '"salt"' -e '"password"' "$config" && [[ -n $1 && ! -e $config/local.json ]]; }
+now=$(password)
+check "no password and no hash of one is left on the disk" 'no_password "$old" && no_password "$now"'
+check "the paired devices and the settings are the same" '[[ $(devices) == "$before" ]] && grep -q "# mine" "$config/sunshine.conf"'
+check "duoshine web shows a password that works, and the old one doesn't" '[[ -n $now && $(login "$now") == 200 && $(login "$old") == 401 ]]'
+check "it lies in memory, for this account only" '[[ $(stat -f -c %T "$memory") == tmpfs && $(stat -c %a "$memory" "$memory/login.json" "$memory/sunshine.json" | xargs) == "700 600 600" ]]'
+duoshine restart; answers
+check "after a restart there is another one, which works" '[[ $(password) != "$now" && $(login "$(password)") == 200 && $(login "$now") == 401 ]]'
+check "and the devices are still paired" '[[ $(devices) == "$before" ]]'
+pair "a device can be paired after the update"
+private() { # what of this PC can be seen in what comes in
+	grep -wiF -e "$HOME" -e "$(id -un)" -e "$(uname -n)" -e "$(duoshine address)"
+}
+check "duoshine log --unfiltered shows the PC's name" 'duoshine log --unfiltered 400 | private >/dev/null'
+check "duoshine log and duoshine check don't" '! { duoshine log 400; duoshine check; } | private'
+echo y | duoshine extras dualsense | tail -1
+said=$(duoshine uninstall </dev/null)
+check "uninstalling without a terminal leaves the DualSense file and says so" '[[ -e $rules && $said == *"sudo rm $rules"* ]]'
+
+nothing_left() { [[ ! -e $at && ! -e $config && ! -e $memory && ! -e $HOME/.local/bin/duoshine ]] && ! systemctl --user is-active --quiet duoshine.service; }
+check "and nothing else" nothing_left
+echo "== afresh"
+bash steamos/install.sh "$package" | tail -4; answers
+check "it runs, with a password that works and isn't on the disk" '[[ $(login "$(password)") == 200 ]] && no_password "$(password)"'
+pair "a device is paired"; before=$(devices); duoshine restart; answers
+check "after a restart it is still paired, and the password works" '[[ $(devices) == "$before" && $(login "$(password)") == 200 ]]'
+duoshine stop; check "stopped, duoshine web says so" '[[ $(duoshine web) == *"isn'"'"'t running"* ]]'
+said=$(seated n "duoshine uninstall --keep-pairings")
+check "in a terminal it asks about the DualSense file, and a no leaves it" '[[ -e $rules && $said == *"needs your password"*"sudo rm $rules"* && -e $config ]]'
+bash steamos/install.sh "$package" | tail -4; answers
+check "installed again, the kept pairings are there" '[[ $(devices) == "$before" ]]'
+said=$(seated y "duoshine uninstall")
+check "a yes removes it, and nothing is left" '[[ ! -e $rules && $said != *"sudo rm"* ]] && nothing_left'
+echo "$fails wrong"; exit $((fails > 0))
