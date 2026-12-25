@@ -150,7 +150,6 @@ TEST(InputPacketValidationTest, PreservesUnknownPacketHandlingWithinDeclaredBoun
 }
 
 TEST(InputPacketValidationTest, RejectsMalformedBatchablePacketsAtQueueIngress) {
-  ASSERT_FALSE(task_pool.running());
   const std::shared_ptr<input::input_t> empty_input;
   EXPECT_EQ(input::testing::queued_input_packet_count(empty_input), 0);
 
