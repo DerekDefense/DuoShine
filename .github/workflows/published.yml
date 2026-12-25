@@ -1,0 +1,28 @@
+name: Published
+
+# Installs, updates and uninstalls the newest release as the README says, and checks GitHub's signature on its files.
+on:
+  push:
+    branches: [main]
+    paths: [README.md, scripts/duoshine/try_published.sh, .github/workflows/published.yml]
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  attestations: read
+
+jobs:
+  as-a-user:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - run: |
+          sudo loginctl enable-linger "$USER"; sleep 2
+          scripts/duoshine/try_published.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
