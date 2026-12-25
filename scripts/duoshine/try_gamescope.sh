@@ -25,6 +25,7 @@ export CONFIGURATION_DIRECTORY=$HOME/.config/duoshine LD_LIBRARY_PATH=$PWD/lib D
 [[ -n $DISPLAY ]] || export DISPLAY=:0
 bin/sunshine "$HOME/.config/duoshine/sunshine.conf" --creds trial trial >/dev/null 2>&1
 bin/sunshine "$HOME/.config/duoshine/sunshine.conf" >/tmp/sunshine.log 2>&1 & sleep 6
+echo "== what this system lacks: $(ldd bin/sunshine | grep 'not found' | tr '\n' ' ')"; pgrep -f bin/sunshine >/dev/null || { echo "DuoShine doesn't run:"; head -20 /tmp/sunshine.log; }
 echo "== still the same while nobody plays"; games
 unset LD_LIBRARY_PATH
 (timeout 40 "$probe" pair 127.0.0.1 1234 & sleep 3; curl -sk -u trial:trial -H 'Content-Type: application/json' -d '{"pin":"1234","name":"probe"}' https://127.0.0.1:47990/api/pin; wait)
@@ -37,4 +38,7 @@ ffmpeg -v error -y -sseof -0.2 -i /tmp/last.hevc -update 1 -q:v 4 /tmp/last.jpg 
 for f in first last; do [[ -f /tmp/$f.jpg ]] && base64 -w 400 /tmp/$f.jpg | sed "s/^/PICTURE gamescope-$f /"; done
 echo "== DuoShine's log"; grep -aE 'gamescope|DuoShine|Error|Fatal|PyroWave|negotiat|pipewire' /tmp/sunshine.log | cut -c1-240 | tail -60
 echo "== Gamescope's log"; tail -25 /tmp/gamescope.log | cut -c1-200
-kill %1 2>/dev/null; true
+
+kill %1 2>/dev/null
+# Only this counts as passed: a picture of the asked size that came out of Gamescope.
+[[ $(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 /tmp/last.hevc 2>/dev/null | tail -1) == [0-9]*,[0-9]* ]]

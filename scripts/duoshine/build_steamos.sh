@@ -23,9 +23,13 @@ cp LICENSE "$p/share/"; cp third-party/pyrowave/LICENSE "$p/share/LICENSE-pyrowa
 [[ ! -f decky/DuoShine-decky.zip ]] || cp decky/DuoShine-decky.zip "$p/share/"
 
 # Everything it links to goes along, except the C library itself and what belongs to the graphics driver.
-ldd build-steamos/sunshine | awk '$3 ~ /^\// {print $3}' | grep -vE '/(ld-linux|libc|libm|libmvec|libdl|librt|libpthread|libresolv|libvulkan|libgcc_s|libdrm|libgbm|libEGL|libGL|libGLX|libGLdispatch|libwayland)[^/]*$' |
-	while read -r lib; do cp -L "$lib" "$p/spare/"; done
+system='/(ld-linux[^/]*|(libc|libm|libmvec|libdl|librt|libpthread|libresolv|libgcc_s|libvulkan|libdrm[a-z_]*|libgbm|libEGL|libGL|libGLX|libGLdispatch|libwayland-[a-z]+)\.so[^/]*)$'
+ldd build-steamos/sunshine | awk '$3 ~ /^\// {print $3}' | grep -vE "$system" | while read -r lib; do cp -L "$lib" "$p/spare/"; done
 cp -L "$out/work/build/libpyrowave-shared.so.1" "$p/spare/"
+# Whatever the program itself asks for must be there or be the system's own.
+for name in $(readelf -d "$p/bin/sunshine" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do
+	[[ -e $p/spare/$name ]] || grep -qE "$system" <<<"/$name" || { echo "The package lacks $name"; exit 1; }
+done
 tar -czf "$out/duoshine-steamos.tar.gz" -C "$p" bin spare share
 (cd "$out" && sha256sum duoshine-steamos.tar.gz >duoshine-steamos.tar.gz.sha256)
 ls -la "$out"/*.tar.gz; ls "$p/spare" | tr '\n' ' '
