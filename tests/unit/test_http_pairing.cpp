@@ -10,8 +10,13 @@
 #include <atomic>
 #include <chrono>
 #include <format>
+#include <future>
 #include <thread>
 #include <vector>
+
+// lib includes
+#include <Simple-Web-Server/client_http.hpp>
+#include <Simple-Web-Server/server_http.hpp>
 
 // local includes
 #include <src/config.h>
@@ -320,7 +325,148 @@ namespace {
       expire_pair_sessions(std::chrono::steady_clock::time_point::max());
     }
   };
+
+  /**
+   * @brief Exercise the production pairing dispatcher through a local HTTP server.
+   */
+  class PairingHttpHandlerTest: public testing::Test {
+  protected:
+    /**
+     * @brief Start an isolated plain-HTTP pairing endpoint.
+     */
+    void SetUp() override {
+      expire_pair_sessions(std::chrono::steady_clock::time_point::max());
+      original_pin_stdin_ = config::sunshine.flags[config::flag::PIN_STDIN];
+      original_ping_timeout_ = config::stream.ping_timeout;
+      config::sunshine.flags[config::flag::PIN_STDIN] = false;
+
+      server_ = std::make_unique<SimpleWeb::Server<SimpleWeb::HTTP>>();
+      server_->config.port = 0;
+      server_->config.reuse_address = true;
+      server_->config.timeout_request = 5;
+      server_->config.timeout_content = 5;
+      server_->resource["^/pair$"]["GET"] = nvhttp::test_support::pair_http;
+      server_thread_ = std::jthread([this]() {
+        server_->start([this](const unsigned short assigned_port) {
+          port_ = assigned_port;
+        });
+      });
+
+      for (int attempt = 0; attempt < 100 && port_ == 0; ++attempt) {
+        std::this_thread::sleep_for(std::chrono::milliseconds {10});
+      }
+      ASSERT_NE(port_, 0) << "Pairing test server failed to start";
+
+      client_ = std::make_unique<SimpleWeb::Client<SimpleWeb::HTTP>>(std::format("localhost:{}", port_.load()));
+      client_->config.timeout = 5;
+    }
+
+    /**
+     * @brief Stop the endpoint and restore pairing configuration.
+     */
+    void TearDown() override {
+      expire_pair_sessions(std::chrono::steady_clock::time_point::max());
+      if (server_) {
+        server_->stop();
+      }
+      if (server_thread_.joinable()) {
+        server_thread_.join();
+      }
+      client_.reset();
+      server_.reset();
+      config::sunshine.flags[config::flag::PIN_STDIN] = original_pin_stdin_;
+      config::stream.ping_timeout = original_ping_timeout_;
+    }
+
+    /**
+     * @brief Build the query for the initial certificate phase.
+     *
+     * @param unique_id Client pairing identifier.
+     * @param salt Hexadecimal PIN salt.
+     * @return Request target for the local pairing endpoint.
+     */
+    static std::string server_certificate_target(const std::string_view unique_id, const std::string_view salt = "ff5dc6eda99339a8a0793e216c4257c4") {
+      return std::format(
+        "/pair?uniqueid={}&phrase=getservercert&clientcert={}&salt={}&devicename=TestClient",
+        unique_id,
+        util::hex_vec(PUBLIC_CERT, true),
+        salt
+      );
+    }
+
+    /**
+     * @brief Read the response body from the local pairing endpoint.
+     *
+     * @param target Request target including query parameters.
+     * @return XML response body.
+     */
+    std::string request(const std::string_view target) {
+      return client_->request("GET", std::string {target})->content.string();
+    }
+
+    /**
+     * @brief Wait for a request to enter the pending pairing registry.
+     *
+     * @return The operator-facing pairing identifier, or an empty string on timeout.
+     */
+    static std::string wait_for_pending_pairing() {
+      for (int attempt = 0; attempt < 100; ++attempt) {
+        if (const auto pending = get_pending_pairings(); !pending.empty()) {
+          return pending.front().id;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds {10});
+      }
+      return {};
+    }
+
+  private:
+    std::unique_ptr<SimpleWeb::Server<SimpleWeb::HTTP>> server_;  ///< Local pairing HTTP server.
+    std::unique_ptr<SimpleWeb::Client<SimpleWeb::HTTP>> client_;  ///< Client connected to the local server.
+    std::jthread server_thread_;  ///< Thread running the local server event loop.
+    std::atomic<unsigned short> port_ {0};  ///< Ephemeral port assigned to the local server.
+    bool original_pin_stdin_;  ///< Console-PIN flag restored after each test.
+    std::chrono::milliseconds original_ping_timeout_;  ///< Configured client timeout restored after each test.
+  };
 }  // namespace
+
+TEST_F(PairingHttpHandlerTest, PinReturnsCompletedHandshakeResult) {
+  for (const bool expected_result : {false, true}) {
+    const auto unique_id = expected_result ? "successful-result"sv : "failed-result"sv;
+    std::packaged_task<std::string()> request_task {[this, unique_id]() {
+      return request(server_certificate_target(unique_id));
+    }};
+    auto client_response = request_task.get_future();
+    std::jthread request_thread {std::move(request_task)};
+
+    const auto pairing_id = wait_for_pending_pairing();
+    ASSERT_FALSE(pairing_id.empty());
+    config::stream.ping_timeout = std::chrono::seconds {2};
+    std::packaged_task<bool()> pin_task {[&pairing_id]() {
+      return pin(pairing_id, "5338", "Test client");
+    }};
+    auto pin_result = pin_task.get_future();
+    std::jthread pin_thread {std::move(pin_task)};
+
+    EXPECT_NE(client_response.get().find("status_code=\"200\""), std::string::npos);
+    EXPECT_TRUE(nvhttp::test_support::complete_pairing(pairing_id, expected_result));
+    EXPECT_EQ(pin_result.get(), expected_result);
+  }
+}
+
+TEST_F(PairingHttpHandlerTest, PinReturnsFalseWhenClientDoesNotCompleteHandshake) {
+  std::packaged_task<std::string()> request_task {[this]() {
+    return request(server_certificate_target("wrong-pin"));
+  }};
+  auto client_response = request_task.get_future();
+  std::jthread request_thread {std::move(request_task)};
+
+  const auto pairing_id = wait_for_pending_pairing();
+  ASSERT_FALSE(pairing_id.empty());
+  config::stream.ping_timeout = std::chrono::milliseconds {50};
+  EXPECT_FALSE(pin(pairing_id, "0000", "Test client"));
+  EXPECT_NE(client_response.get().find("status_code=\"200\""), std::string::npos);
+  EXPECT_TRUE(get_pending_pairings().empty());
+}
 
 TEST_F(PairingSessionRegistryTest, PinApprovalTargetsExplicitPairingId) {
   std::string legitimate_pairing_id;

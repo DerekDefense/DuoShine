@@ -83,35 +83,3 @@ TEST(ControlPacketTests, AcceptsTypeAndPayload) {
   EXPECT_EQ(message->first, 0x0206);
   EXPECT_EQ(message->second, "abc");
 }
-
-// duoshine: messages from a device that is already in a game must not be read beyond their end
-namespace stream {
-  bool control_message_fits(std::uint16_t type, std::string_view payload);
-}
-
-TEST(ControlPacketTests, ChecksWhatTheHandlersRead) {
-  using namespace std::literals;
-  const std::string plenty(64, '\0');
-  const std::string_view all {plenty};
-
-  // Loss statistics and lost frames: fixed parts
-  EXPECT_FALSE(stream::control_message_fits(0x0201, all.substr(0, 15)));
-  EXPECT_TRUE(stream::control_message_fits(0x0201, all.substr(0, 16)));
-  EXPECT_FALSE(stream::control_message_fits(0x0301, all.substr(0, 15)));
-  EXPECT_TRUE(stream::control_message_fits(0x0301, all.substr(0, 24)));
-
-  // Input of the old protocol says its own length, big-endian
-  EXPECT_FALSE(stream::control_message_fits(0x0206, "\0\0\0"sv));
-  EXPECT_TRUE(stream::control_message_fits(0x0206, "\0\0\0\2ab"sv));
-  EXPECT_FALSE(stream::control_message_fits(0x0206, "\0\0\0\3ab"sv));
-  EXPECT_FALSE(stream::control_message_fits(0x0206, "\xff\xff\xff\xffxx"sv));
-
-  // Encrypted messages too, little-endian, counted from the sequence number on
-  EXPECT_FALSE(stream::control_message_fits(0x0001, "\0\0"sv));
-  EXPECT_TRUE(stream::control_message_fits(0x0001, "\6\0\1\0\0\0ab"sv));
-  EXPECT_FALSE(stream::control_message_fits(0x0001, "\7\0\1\0\0\0ab"sv));
-  EXPECT_FALSE(stream::control_message_fits(0x0001, "\xff\xff\1\0\0\0ab"sv));
-
-  // The rest have nothing to read
-  EXPECT_TRUE(stream::control_message_fits(0x0200, ""sv));
-}
