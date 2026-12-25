@@ -26,4 +26,13 @@ change("src/rendervulkan.cpp", "\tif ( flags.bFlippable == true )", "\tflags.bFl
 change("src/steamcompmgr.cpp", "\t\t\tfence = newCommit->vulkanTex->memoryFence();", "\t\t\tfence = newCommit->vulkanTex->memoryFence();\n\t\t\tif ( fence < 0 ) fence = eventfd( 1, EFD_CLOEXEC );")
 change("src/steamcompmgr.cpp", "#include", "#include <sys/eventfd.h>\n#include")
 PY
-ninja -C build src/gamescope; mkdir -p "$out/test"; cp build/src/gamescope "$out/test/"
+ninja -C build src/gamescope; mkdir -p "$out/test" "$out/ordinary"; cp build/src/gamescope "$out/test/"
+
+# And once more without DuoShine's lock, as SteamOS's own is, to measure what that means.
+python3 - <<'PY'
+p = "src/pipewire.cpp"; s = open(p).read()
+for gone in ("\tstd::scoped_lock lock{ s_BufferMutex };\n", "\tif (!buffer)\n\t\treturn; // taken away a moment ago\n", "\tpw_buffer->user_data = nullptr;\n\tif (!buffer)\n\t\treturn;\n"):
+    assert gone in s, "the lock has changed"; s = s.replace(gone, "")
+open(p, "w").write(s)
+PY
+ninja -C build src/gamescope; cp build/src/gamescope "$out/ordinary/"

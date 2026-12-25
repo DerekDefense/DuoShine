@@ -35,7 +35,7 @@ jobs:
         with: { persist-credentials: false }
       - run: |
           cp -r . /then/duoshine && cp /etc/resolv.conf /then/etc/ && arch-chroot /then /usr/bin/env HOME=/root LC_ALL=C.UTF-8 /bin/bash -c 'set -e; cd /duoshine && git config --global --add safe.directory "*" && scripts/duoshine/build_gamescope.sh /duoshine/out'
-          mkdir -p out && cp -r /then/duoshine/out/{duoshine-gamescope.tar.gz,duoshine-gamescope.tar.gz.sha256,test} out/
+          mkdir -p out && cp -r /then/duoshine/out/{duoshine-gamescope.tar.gz,duoshine-gamescope.tar.gz.sha256,test,ordinary} out/
       - uses: actions/upload-artifact@v6
         with: { name: duoshine-gamescope, path: out/ }
 
@@ -67,6 +67,23 @@ jobs:
       - run: |
           curl -fsSL -O https://github.com/$GITHUB_REPOSITORY/releases/download/latest/duoshine-steamos.tar.gz
           bash scripts/duoshine/try_in_docker.sh duoshine-steamos.tar.gz duo-probe/duo-probe duoshine-gamescope/test/gamescope
+
+  # What SteamOS's own Gamescope would do, which has no such lock. For docs/duoshine.md; nothing depends on it.
+  measure:
+    needs: own-gamescope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v6
+        with: { name: duoshine-gamescope }
+      - run: |
+          chmod +x ordinary/gamescope test/gamescope
+          docker run --rm --privileged -v "$PWD:/w" -w /w archlinux:latest bash -c '
+            pacman -Syu --noconfirm --needed gcc pkgconf gamescope pipewire wireplumber dbus vulkan-swrast mesa xorg-xwayland python ffmpeg which procps-ng >/dev/null
+            for busy in 0 3; do for pause in 60 0; do echo "ordinary:"; bash scripts/duoshine/measure_gamescope.sh ordinary/gamescope 300 $pause $busy; done; done
+            echo "with the lock:"; bash scripts/duoshine/measure_gamescope.sh test/gamescope 300 0 3'
 
   offer:
     needs: [own-gamescope, trial]

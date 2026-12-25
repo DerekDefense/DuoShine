@@ -32,7 +32,7 @@ int main(int c, char **v) {
     pw_stream_connect(stream, PW_DIRECTION_INPUT, PW_ID_ANY, PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS, p, 1);
     pw_thread_loop_unlock(loop);
     for (int t = 0; t < 1000 && frames < 6; t++) usleep(1000);
-    if (frames < 6 && ++dead > 5) { printf("no more pictures, round %d\n", i); return 2; }
+    if (frames < 6 && ++dead > 5) { printf("no more pictures after round %d\n", i - 5); return 2; }
     if (frames >= 6) dead = 0;
     usleep(rand() % 17000);
     if (pause) { pw_thread_loop_lock(loop); pw_stream_set_active(stream, false); pw_thread_loop_unlock(loop); usleep(pause * 1000); }
