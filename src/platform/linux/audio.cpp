@@ -12,6 +12,7 @@
 #include <pulse/error.h>
 #include <pulse/pulseaudio.h>
 #include <pulse/simple.h>
+#include <pulse/thread-mainloop.h>
 
 // local includes
 #include "src/config.h"
@@ -125,7 +126,7 @@ namespace platf {
     }
 
     using ctx_t = util::safe_ptr<pa_context, pa_context_unref>;
-    using loop_t = util::safe_ptr<pa_mainloop, pa_mainloop_free>;
+    using loop_t = util::safe_ptr<pa_threaded_mainloop, pa_threaded_mainloop_free>;
     using op_t = util::safe_ptr<pa_operation, pa_operation_unref>;
     using string_t = util::safe_ptr<char, pa_free<char>>;
 
@@ -175,6 +176,50 @@ namespace platf {
       alarm->ring(status ? 0 : 1);
     }
 
+    /**
+     * @brief duoshine: Holds PulseAudio's own lock. Its connection is served by a thread of its own, and nothing else may touch
+     * the connection without this. Sunshine did, and at the end of a game that now and then ended the program ("Assertion ...
+     * io_events_please_scan") or left it waiting for an answer to a question that was never sent ("Hang detected!").
+     */
+    class lock_t {
+    public:
+      explicit lock_t(loop_t &loop):
+          _loop {loop.get()} {
+        pa_threaded_mainloop_lock(_loop);
+      }
+
+      ~lock_t() {
+        pa_threaded_mainloop_unlock(_loop);
+      }
+
+      lock_t(const lock_t &) = delete;
+      lock_t &operator=(const lock_t &) = delete;
+
+      /**
+       * @brief Lets go of the lock until the answer is there. Rings with -1 if none can come, because nothing was asked or the
+       * sound server is gone.
+       */
+      void wait(ctx_t &ctx, op_t &op, const safe::alarm_t<int> &alarm) {
+        auto hopeful = [&]() {
+          return op && PA_CONTEXT_IS_GOOD(pa_context_get_state(ctx.get()));
+        };
+        for (bool rang = false; !rang;) {
+          if (!hopeful()) {
+            if (op) {
+              pa_operation_cancel(op.get());
+            }
+            alarm->ring(-1);
+          }
+          pa_threaded_mainloop_unlock(_loop);
+          rang = alarm->wait_for(200ms);
+          pa_threaded_mainloop_lock(_loop);
+        }
+      }
+
+    private:
+      pa_threaded_mainloop *_loop;
+    };
+
     class server_t: public audio_control_t {
       enum ctx_event_e : int {
         ready,
@@ -196,12 +241,20 @@ namespace platf {
       std::unique_ptr<safe::event_t<ctx_event_e>> events;
       std::unique_ptr<std::function<void(ctx_t::pointer)>> events_cb;
 
-      std::thread worker;
+      bool running = false;
+
+      /**
+       * @brief What PulseAudio says went wrong last.
+       */
+      std::string problem() {
+        lock_t lock {loop};
+        return pa_strerror(pa_context_errno(ctx.get()));
+      }
 
       int init() {
         events = std::make_unique<safe::event_t<ctx_event_e>>();
-        loop.reset(pa_mainloop_new());
-        ctx.reset(pa_context_new(pa_mainloop_get_api(loop.get()), "sunshine"));
+        loop.reset(pa_threaded_mainloop_new());
+        ctx.reset(pa_context_new(pa_threaded_mainloop_get_api(loop.get()), "sunshine"));
 
         events_cb = std::make_unique<std::function<void(ctx_t::pointer)>>([this](ctx_t::pointer ctx) {
           switch (pa_context_get_state(ctx)) {
@@ -233,19 +286,11 @@ namespace platf {
           return -1;
         }
 
-        worker = std::thread {
-          [](loop_t::pointer loop) {
-            int retval;
-            platf::set_thread_name("audio::pulseaudio");
-            auto status = pa_mainloop_run(loop, &retval);
-
-            if (status < 0) {
-              BOOST_LOG(error) << "Couldn't run pulseaudio main loop"sv;
-              return;
-            }
-          },
-          loop.get()
-        };
+        if (pa_threaded_mainloop_start(loop.get()) < 0) {
+          BOOST_LOG(error) << "Couldn't run pulseaudio main loop"sv;
+          return -1;
+        }
+        running = true;
 
         auto event = events->pop();
         if (event == failed) {
@@ -257,6 +302,7 @@ namespace platf {
 
       int load_null(const char *name, const std::uint8_t *channel_mapping, int channels) {
         auto alarm = safe::make_alarm<int>();
+        lock_t lock {loop};
 
         op_t op {
           pa_context_load_module(
@@ -268,7 +314,7 @@ namespace platf {
           ),
         };
 
-        alarm->wait();
+        lock.wait(ctx, op, alarm);
         return *alarm->status();
       }
 
@@ -278,12 +324,13 @@ namespace platf {
         }
 
         auto alarm = safe::make_alarm<int>();
+        lock_t lock {loop};
 
         op_t op {
           pa_context_unload_module(ctx.get(), i, success_cb, alarm.get())
         };
 
-        alarm->wait();
+        lock.wait(ctx, op, alarm);
 
         if (*alarm->status()) {
           BOOST_LOG(error) << "Couldn't unload null-sink with index ["sv << i << "]: "sv << pa_strerror(pa_context_errno(ctx.get()));
@@ -333,15 +380,18 @@ namespace platf {
           }
         };
 
-        op_t op {pa_context_get_sink_info_list(ctx.get(), cb<pa_sink_info *>, &f)};
+        {
+          lock_t lock {loop};
+          op_t op {pa_context_get_sink_info_list(ctx.get(), cb<pa_sink_info *>, &f)};
 
-        if (!op) {
-          BOOST_LOG(error) << "Couldn't create card info operation: "sv << pa_strerror(pa_context_errno(ctx.get()));
+          if (!op) {
+            BOOST_LOG(error) << "Couldn't create card info operation: "sv << pa_strerror(pa_context_errno(ctx.get()));
 
-          return std::nullopt;
+            return std::nullopt;
+          }
+
+          lock.wait(ctx, op, alarm);
         }
-
-        alarm->wait();
 
         if (*alarm->status()) {
           return std::nullopt;
@@ -353,7 +403,7 @@ namespace platf {
         if (index.stereo == PA_INVALID_INDEX) {
           index.stereo = load_null(stereo, speaker::map_stereo, sizeof(speaker::map_stereo));
           if (index.stereo == PA_INVALID_INDEX) {
-            BOOST_LOG(warning) << "Couldn't create virtual sink for stereo: "sv << pa_strerror(pa_context_errno(ctx.get()));
+            BOOST_LOG(warning) << "Couldn't create virtual sink for stereo: "sv << problem();
           } else {
             ++nullcount;
           }
@@ -362,7 +412,7 @@ namespace platf {
         if (index.surround51 == PA_INVALID_INDEX) {
           index.surround51 = load_null(surround51, speaker::map_surround51, sizeof(speaker::map_surround51));
           if (index.surround51 == PA_INVALID_INDEX) {
-            BOOST_LOG(warning) << "Couldn't create virtual sink for surround-51: "sv << pa_strerror(pa_context_errno(ctx.get()));
+            BOOST_LOG(warning) << "Couldn't create virtual sink for surround-51: "sv << problem();
           } else {
             ++nullcount;
           }
@@ -371,7 +421,7 @@ namespace platf {
         if (index.surround71 == PA_INVALID_INDEX) {
           index.surround71 = load_null(surround71, speaker::map_surround71, sizeof(speaker::map_surround71));
           if (index.surround71 == PA_INVALID_INDEX) {
-            BOOST_LOG(warning) << "Couldn't create virtual sink for surround-71: "sv << pa_strerror(pa_context_errno(ctx.get()));
+            BOOST_LOG(warning) << "Couldn't create virtual sink for surround-71: "sv << problem();
           } else {
             ++nullcount;
           }
@@ -396,6 +446,7 @@ namespace platf {
           if (!server_info) {
             BOOST_LOG(error) << "Couldn't get pulseaudio server info: "sv << pa_strerror(pa_context_errno(ctx));
             alarm->ring(-1);
+            return;
           }
 
           if (server_info->default_sink_name) {
@@ -404,8 +455,9 @@ namespace platf {
           alarm->ring(0);
         };
 
+        lock_t lock {loop};
         op_t server_op {pa_context_get_server_info(ctx.get(), cb<pa_server_info *>, &server_f)};
-        alarm->wait();
+        lock.wait(ctx, server_op, alarm);
         // No need to check status. If it failed just return default name.
         return sink_name;
       }
@@ -433,9 +485,10 @@ namespace platf {
           monitor_name = sink_info->monitor_source_name;
         };
 
+        lock_t lock {loop};
         op_t sink_op {pa_context_get_sink_info_by_name(ctx.get(), sink_name.c_str(), cb<pa_sink_info *>, &sink_f)};
 
-        alarm->wait();
+        lock.wait(ctx, sink_op, alarm);
         // No need to check status. If it failed just return default name.
         BOOST_LOG(info) << "Found default monitor by name: "sv << monitor_name;
         return monitor_name;
@@ -469,6 +522,7 @@ namespace platf {
         auto alarm = safe::make_alarm<int>();
 
         BOOST_LOG(info) << "Setting default sink to: ["sv << sink << "]"sv;
+        lock_t lock {loop};
         op_t op {
           pa_context_set_default_sink(
             ctx.get(),
@@ -483,7 +537,7 @@ namespace platf {
           return -1;
         }
 
-        alarm->wait();
+        lock.wait(ctx, op, alarm);
         if (*alarm->status()) {
           BOOST_LOG(error) << "Couldn't set default-sink ["sv << sink << "]: "sv << pa_strerror(pa_context_errno(ctx.get()));
 
@@ -500,15 +554,12 @@ namespace platf {
         unload_null(index.surround51);
         unload_null(index.surround71);
 
-        if (worker.joinable()) {
-          pa_context_disconnect(ctx.get());
-
-          KITTY_WHILE_LOOP(auto event = events->pop(), event != terminated && event != failed, {
-            event = events->pop();
-          })
-
-          pa_mainloop_quit(loop.get(), 0);
-          worker.join();
+        if (running) {
+          {
+            lock_t lock {loop};
+            pa_context_disconnect(ctx.get());
+          }
+          pa_threaded_mainloop_stop(loop.get());
         }
       }
     };
