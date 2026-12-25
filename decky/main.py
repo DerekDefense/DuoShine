@@ -9,14 +9,14 @@ import decky
 COMMAND = pathlib.Path(decky.DECKY_USER_HOME) / ".local/share/duoshine/bin/duoshine"
 
 
-async def duoshine(*words: str) -> str:
+async def duoshine(*words: str, patience: float = 12) -> str:
     if not COMMAND.exists():
         return ""
     environment = {**os.environ, "HOME": decky.DECKY_USER_HOME, "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}"}
     environment.pop("LD_LIBRARY_PATH", None)  # Decky brings libraries of its own, which are not for others
     process = await asyncio.create_subprocess_exec(str(COMMAND), *words, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, env=environment)
     try:
-        out, _ = await asyncio.wait_for(process.communicate(), 12)
+        out, _ = await asyncio.wait_for(process.communicate(), patience)
     except asyncio.TimeoutError:
         process.kill()
         return ""
@@ -33,7 +33,7 @@ class Plugin:
             status = {}
         config = pathlib.Path(decky.DECKY_USER_HOME) / ".config/duoshine"
         return {"installed": True, "running": status.get("running", True) and "error" not in status, "address": await duoshine("address"),
-                "games": not (config / "no-games").exists(), "streams": status.get("streams", []), "pyrowave": status.get("pyrowave", False), "version": status.get("version", "")}
+                "games": not (config / "no-games").exists(), "streams": status.get("streams", []), "pyrowave": status.get("pyrowave", False), "version": status.get("version", ""), "screen": await duoshine("screen", "state")}
 
     async def pair(self, pin: str) -> bool:
         if len(pin) != 4 or not pin.isdigit():
@@ -51,3 +51,8 @@ class Plugin:
 
     async def show_games(self, on: bool) -> None:
         await duoshine("games", "on" if on else "off")
+
+    async def own_screen(self, on: bool) -> str:
+        """What went wrong, or nothing. The first time, DuoShine's own Gamescope is fetched, which can take a while."""
+        answer = await duoshine("screen", "on" if on else "off", patience=300)
+        return answer.splitlines()[-1] if answer else ""

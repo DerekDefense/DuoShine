@@ -8,6 +8,10 @@ line "Kernel" "$(uname -r)"
 line "Graphics" "$(for c in /sys/class/drm/card[0-9]/device; do [[ -e $c/vendor ]] && echo "$(<"$c/vendor"):$(<"$c/device")"; done | sort -u | tr '\n' ' ')"
 line "Gamescope" "$( (gamescope --version 2>&1 || true) | grep -oE 'version [^ ]+' | head -1)"
 line "Gaming Mode running" "$(pgrep gamescope >/dev/null && echo yes || echo "no: run this in Gaming Mode, or over SSH while it runs")"
+line "Gaming Mode started by" "$(systemctl --user cat gamescope-session.service 2>/dev/null | sed -n 's/^ExecStart=//p' | head -1)"
+session=$(command -v gamescope-session 2>/dev/null); line "  and it calls" "$([[ -n $session ]] && grep -oE '(^|[ /"])[a-z/]*gamescope( |$)' "$session" 2>/dev/null | tr -d '" ' | sort -u | tr '\n' ' ')"
+line "PipeWire" "$(pipewire --version 2>/dev/null | sed -n 's/^Linked with libpipewire //p')"
+line "DuoShine's own Gamescope" "$(own=$HOME/.local/share/duoshine/gamescope/gamescope; if [[ ! -x $own ]]; then echo "not here (duoshine screen on fetches it)"; elif "$own" --help >/dev/null 2>&1; then echo "runs on this SteamOS"; else echo "doesn't run on this SteamOS: $(ldd "$own" 2>&1 | grep -E 'not found' | head -3 | tr '\n' ' ')"; fi)"
 echo; echo "Screens"
 for c in /sys/class/drm/card*-*; do
 	[[ -f $c/status && $(<"$c/status") == connected ]] || continue

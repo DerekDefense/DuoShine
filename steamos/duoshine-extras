@@ -21,6 +21,7 @@ TEXT
 hdr)
 	cat <<'TEXT'
 HDR from Gaming Mode, by way of the TV (an experiment)
+  Try `duoshine screen on` first. It gives HDR as well, needs no password, and has your device's shape and speed.
   Gaming Mode gives its picture to other programs only in SDR. What it sends to the TV can be HDR, and can be read there
   with one special right (CAP_SYS_ADMIN) given to one file: DuoShine's own program in your home folder.
   What it means: that program could then read any screen on this PC, and do more than programs normally may.

@@ -1,15 +1,17 @@
 import { callable, definePlugin, toaster } from "@decky/api";
-import { ButtonItem, DialogButton, Field, Focusable, PanelSection, PanelSectionRow, ToggleField, staticClasses } from "@decky/ui";
+import { ButtonItem, ConfirmModal, DialogButton, Field, Focusable, PanelSection, PanelSectionRow, ToggleField, showModal, staticClasses } from "@decky/ui";
 import { FC, useEffect, useState } from "react";
 
 type Stream = { width: number; height: number; fps: number; kilobits: number; codec: string; encoder: string; hdr: boolean; bits: number; fullColour: boolean };
-type State = { installed: boolean; running?: boolean; address?: string; games?: boolean; streams?: Stream[]; pyrowave?: boolean; version?: string };
+type State = { installed: boolean; running?: boolean; address?: string; games?: boolean; streams?: Stream[]; pyrowave?: boolean; version?: string; screen?: string };
 
 const getState = callable<[], State>("state");
 const pair = callable<[string], boolean>("pair");
 const run = callable<[boolean], void>("run");
 const restart = callable<[], void>("restart");
 const showGames = callable<[boolean], void>("show_games");
+
+const ownScreen = callable<[boolean], string>("own_screen");
 
 const codecs: Record<string, string> = { h264: "H.264", hevc: "HEVC", av1: "AV1", pyrowave: "PyroWave" };
 
@@ -99,12 +101,30 @@ const Panel: FC = () => {
             <ToggleField label="Steam games one by one" description="Off shows only Gaming Mode on the device" checked={!!state.games}
               onChange={async (on) => { setState({ ...state, games: on }); await showGames(on); refresh(); }} />
           </PanelSectionRow>
+          <PanelSectionRow>
+            <ToggleField label="A screen for your device" description="Gaming Mode at the device’s own size and speed, with HDR. The TV stays dark" checked={!!state.screen && state.screen !== "off"}
+              onChange={(on) => askForScreen(on)} />
+          </PanelSectionRow>
           <PanelSectionRow><ButtonItem layout="below" onClick={async () => { await restart(); refresh(); }}>Restart DuoShine</ButtonItem></PanelSectionRow>
         </PanelSection>
       )}
     </>
   );
 };
+
+/** Changing the screen restarts Gaming Mode, so it is explained and asked first. */
+const askForScreen = (on: boolean) => showModal(
+  <ConfirmModal
+    strTitle={on ? "Move Gaming Mode to your device?" : "Bring Gaming Mode back to the TV?"}
+    strDescription={on
+      ? "Gaming Mode restarts on a screen made for your device: its exact size and speed, with HDR. The TV stays dark and a running game is closed. Open DuoLight again after a few seconds. This switch brings the TV back, and so does restarting the PC."
+      : "Gaming Mode restarts on the TV. A running game is closed."}
+    strOKButtonText={on ? "Move it" : "Use the TV"}
+    onOK={async () => {
+      const answer = await ownScreen(on);
+      if (answer) toaster.toast({ title: "DuoShine", body: answer });
+    }} />,
+);
 
 /** Two screens meeting at a fold. */
 const Icon: FC = () => (
