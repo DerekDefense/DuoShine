@@ -15,7 +15,7 @@ The PC half of [DuoLight](https://github.com/DerekDefense/DuoLight), which plays
 In Desktop Mode, open Konsole:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/DerekDefense/DuoShine/v1.0.0/steamos/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/DerekDefense/DuoShine/v1.0.1/steamos/install.sh | bash
 ```
 
 The command names one version, and that installer accepts only that version's package, to the last bit. It asks for no password. Everything goes into your home folder (`~/.local/share/duoshine`, settings in `~/.config/duoshine`, one service in `~/.config/systemd/user`). It starts with the PC, next to Gaming Mode and never in its way.
