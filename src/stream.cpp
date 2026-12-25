@@ -1412,7 +1412,8 @@ namespace stream {
 
       try {
         // Use around 80% of 1Gbps          1Gbps            percent    ms     packet      byte
-        size_t ratecontrol_packets_in_1ms = std::giga::num * 80 / 100 / 1000 / blocksize / 8;
+        // duoshine: or a quarter more than what the client asked for, if that is more: 800 Mbps can't be sent at 800 Mbps.
+        size_t ratecontrol_packets_in_1ms = std::max<size_t>(std::giga::num * 80 / 100, (size_t) session::live(*session).kilobits * 1250) / 1000 / blocksize / 8;
 
         // Send less than 64K in a single batch.
         // On Windows, batches above 64K seem to bypass SO_SNDBUF regardless of its size,

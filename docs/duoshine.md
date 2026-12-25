@@ -12,7 +12,8 @@ For whoever carries on. What it is and how to use it: [README](../README.md). Wh
 | Capture of a real Gamescope 3.16.20 and 3.17.3 with a 4K output: the game gets 1336 × 940, arrives pixel for pixel, sizes are given back afterwards | container. Gamescope ran on a software Vulkan driver, which took a test-only change to it |
 | HDR10 from the patched Gamescope: format, colours (a pure Rec. 709 red arrived as that, at 111, 12.5 and 3 nits) | container, through PyroWave, with an SDR program as the game |
 | PyroWave: 4:4:4 and 4:2:0, 10 bits, HDR and SDR | container, pictures read from memory |
-| `duoshine screen`: taking over, falling back, undoing | container, with stand-ins for systemd and Gamescope |
+| `duoshine screen`: taking over, falling back when Gamescope hangs, breaks or keeps ending, undoing, Desktop Mode, a PC that doesn't log in by itself, DuoShine deleted meanwhile | container: `try_session.sh`, with SteamOS's own session files unchanged under a real systemd. Gamescope, Steam and the login screen are stand-ins |
+| DuoShine killed in the middle of a game: Steam and games get their sizes back at its next start | container, real Gamescope |
 | `duoshine-games` | container, on a made-up Steam folder |
 | The Decky panel | builds. Never opened in Steam |
 
@@ -27,6 +28,7 @@ Everything DuoShine changes in Sunshine's files is marked `duoshine` in a commen
 - `src/pyrowave_encode.*`, `third-party/pyrowave`: video format 100. One frame is 8 bytes (width, height, HDR, 0; 16 bits each, little-endian) and one PyroWave packet.
 - `src/platform/linux/gamescopegrab.cpp`: Gaming Mode. Gamescope offers its output, no larger than asked for, so DuoShine asks for the size at which the game in it is exactly right, and cuts off the rest.
 - `steamos/`: the package, `install.sh`, the `duoshine` command, the own screen, the Gamescope patch. `decky/`: the panel. `windows/`: the screen on Windows.
+- SteamOS's session, for the own screen: `gamescope-session.service` refuses to be restarted by hand and gives Gamescope five seconds, so `duoshine screen` ends `gamescope-session.target` and the login screen starts anew. SteamOS counts sessions shorter than a minute and sets Steam up afresh after three, so none is ended sooner than that.
 - `scripts/duoshine/`: how it is built and tried. The workflows only call these.
 
 ## To know before changing something

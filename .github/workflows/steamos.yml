@@ -63,19 +63,19 @@ jobs:
   gamescope:
     needs: [build, probe]
     runs-on: ubuntu-24.04
-    container:
-      image: archlinux:latest
-      options: --privileged
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
-      - run: pacman -Syu --noconfirm --needed git gamescope pipewire pipewire-pulse wireplumber dbus vulkan-swrast mesa mesa-utils xorg-xwininfo xorg-xwayland python ffmpeg curl opus expat openssl inetutils which >/dev/null
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - uses: actions/download-artifact@v6
       - run: |
           mkdir package && tar -xzf duoshine-steamos/duoshine-steamos.tar.gz -C package
           curl -fsSL -o gamescope https://github.com/$GITHUB_REPOSITORY/releases/download/parts/gamescope-in-software || { echo "Run the Gamescope workflow first"; exit 1; }
-          chmod +x duo-probe/duo-probe gamescope; export GAMESCOPE=$PWD/gamescope; bash scripts/duoshine/try_gamescope.sh package duo-probe/duo-probe
+          chmod +x duo-probe/duo-probe gamescope; sudo modprobe uinput; ls -l /dev/uinput
+          # The machine's own devices and network, so that a mouse made in there is announced in there too
+          docker run --rm --privileged --network host -v /dev:/dev -v /run/udev:/run/udev:ro -v "$PWD:/w" -w /w archlinux:latest bash -c '
+            pacman -Syu --noconfirm --needed git gamescope pipewire pipewire-pulse wireplumber dbus vulkan-swrast mesa mesa-utils xorg-xwininfo xorg-xev xorg-xwayland python ffmpeg curl opus expat openssl inetutils which procps-ng >/dev/null
+            GAMESCOPE=$PWD/gamescope bash scripts/duoshine/try_gamescope.sh package duo-probe/duo-probe'
 
   offer:
     needs: build

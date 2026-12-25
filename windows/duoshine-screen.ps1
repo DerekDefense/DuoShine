@@ -7,9 +7,10 @@ Windows only draws at sizes a screen says it has, so a screen has to be made up.
 accepts signed ones. DuoShine doesn't bring its own: this uses the free Virtual Display Driver (github.com/VirtualDrivers),
 tells it your devices' sizes, and sets DuoShine to use it while you play and to put your real screens back afterwards.
 
-  .\duoshine-screen.ps1            sets it up (asks before the driver is installed)
-  .\duoshine-screen.ps1 -Undo      puts back the driver's and DuoShine's settings as they were
-Run it in PowerShell as administrator.
+In PowerShell as administrator (Bypass, because Windows refuses scripts from the internet otherwise, and only for this one run):
+
+  powershell -ExecutionPolicy Bypass -File .\duoshine-screen.ps1          sets it up (asks before the driver is installed)
+  powershell -ExecutionPolicy Bypass -File .\duoshine-screen.ps1 -Undo    puts back the driver's and DuoShine's settings as they were
 #>
 param([switch]$Undo, [string]$Config = "$env:ProgramFiles\Sunshine\config\sunshine.conf")
 $ErrorActionPreference = 'Stop'

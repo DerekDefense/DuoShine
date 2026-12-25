@@ -1,49 +1,80 @@
 #!/bin/bash
 # Moves Gaming Mode to a screen made for your device: its exact size, its speed, and HDR. Needs no password.
-#   duoshine screen on [SIZE]   Gaming Mode restarts on it (a running game is closed). The TV stays dark meanwhile
+#   duoshine screen on [SIZE]   the TV stays dark meanwhile, and a running game is closed
 #   duoshine screen off         back to the TV
-# How it can't get stuck: the switch is a file in /run, which is empty after every start of the PC, so restarting always
-# brings Gaming Mode back as SteamOS made it. If this Gamescope doesn't come up, SteamOS's own takes over at once, and if
-# Gaming Mode isn't back in 40 seconds the switch is undone by itself.
+#   duoshine screen             which of the two it is, and why it went back if it did
+# In Gaming Mode this logs in anew, which SteamOS does by itself in a few seconds. In Desktop Mode it counts from the next
+# time you return to Gaming Mode.
+#
+# How it can't get stuck. The switch is a file in /run, which is empty after every start of the PC. Every start of DuoShine's
+# Gamescope is a trial until it has run for a minute; if one ends sooner, for whatever reason, the next login is SteamOS's
+# own again. See gamescope/gamescope-on-own-screen.
 set -uo pipefail
 : "${HOME:?}" "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
+export XDG_RUNTIME_DIR
 HERE=$HOME/.local/share/duoshine
-SESSION=gamescope-session.service
-DROP=$XDG_RUNTIME_DIR/systemd/user/$SESSION.d
+SERVICE=gamescope-session.service TARGET=gamescope-session.target
+DROP=$XDG_RUNTIME_DIR/systemd/user/$SERVICE.d
 FLAG=$XDG_RUNTIME_DIR/duoshine-screen
+FROM=${DUOSHINE_GAMESCOPE_FROM:-https://github.com/DerekDefense/DuoShine/releases/download/latest/duoshine-gamescope.tar.gz}
 
-restart_session() { systemctl --user daemon-reload; systemctl --user restart $SESSION; }
-fetch() {
-	local from=https://github.com/DerekDefense/DuoShine/releases/download/latest/duoshine-gamescope.tar.gz new=$HERE/gamescope-new
-	mkdir -p "$new" && curl -fL --progress-bar -o "$new/it.tar.gz" "$from" && curl -fsSL -o "$new/sum" "$from.sha256" &&
-		(cd "$new" && echo "$(awk '{print $1}' sum)  it.tar.gz" | sha256sum -c --quiet) && tar -xzf "$new/it.tar.gz" -C "$HERE"
-	rm -f "$new/it.tar.gz" "$new/sum"; rmdir "$new"
-	[[ -x $HERE/gamescope/gamescope ]]
+gaming_mode() { systemctl --user is-active --quiet $SERVICE; }
+
+# The newest one, if it can be had. What is there stays if not.
+renew() {
+	local sum new=$HERE/gamescope-new ok=1
+	sum=$(curl -fsSL -m 15 "$FROM.sha256" 2>/dev/null | awk '{print $1}')
+	[[ -n $sum && $sum != "$(cat "$HERE/gamescope/sum" 2>/dev/null)" ]] || return 0
+	mkdir -p "$new" && curl -fL --progress-bar -o "$new/it.tar.gz" "$FROM" && echo "$sum  $new/it.tar.gz" | sha256sum -c --quiet &&
+		tar -xzf "$new/it.tar.gz" -C "$HERE" && echo "$sum" >"$HERE/gamescope/sum" && ok=0
+	rm -f "$new/it.tar.gz"; rmdir "$new" 2>/dev/null
+	return $ok
 }
-undo() { rm -f "$DROP/duoshine.conf" "$FLAG" "$FLAG.up"; restart_session; }
+
+# SteamOS counts how often Steam stops within a minute of starting, and after three times in a row sets Steam up afresh.
+# So Steam is never stopped before its minute is over.
+let_steam_settle() {
+	local started=/tmp/steamos-short-session-start left
+	systemctl --user is-active --quiet steam-launcher.service && [[ -e $started ]] || return 0
+	left=$((65 - $(date +%s) + $(date +%s -r "$started")))
+	((left > 0)) || return 0
+	echo "Steam has only just started. Waiting $left seconds, so that SteamOS doesn't take this for a fault."
+	sleep "$left"
+}
+
+# Ends the login. SteamOS's own way: the service itself refuses to be restarted by hand, but the target can be stopped, and
+# the login screen then starts Gaming Mode again. Only if it is set up to do that.
+login_anew() {
+	if ! grep -rqsi '^Relogin=true' /etc/sddm.conf /etc/sddm.conf.d /usr/lib/sddm/sddm.conf.d; then
+		echo "This PC doesn't log in again by itself. Switch to Desktop Mode and back to Gaming Mode to finish."
+		return
+	fi
+	let_steam_settle
+	systemctl --user --no-block stop $TARGET
+}
 
 case ${1:-} in
 on)
 	size=${2:-2670x1878@120}
 	[[ $size =~ ^[0-9]{3,4}x[0-9]{3,4}@[0-9]{2,3}$ ]] || { echo "The size looks like this: 2670x1878@120"; exit 1; }
-	systemctl --user cat $SESSION >/dev/null 2>&1 || { echo "Gaming Mode isn't run the way DuoShine knows (no $SESSION). Nothing was changed."; exit 1; }
-	[[ -x $HERE/gamescope/gamescope ]] || fetch || { echo "DuoShine's own Gamescope couldn't be fetched. Nothing was changed."; exit 1; }
+	systemctl --user cat $SERVICE >/dev/null 2>&1 || { echo "Gaming Mode isn't run the way DuoShine knows (no $SERVICE). Nothing was changed."; exit 1; }
+	[[ $(cat /tmp/steamos-short-session-tracker 2>/dev/null | wc -l) -lt 2 ]] || { echo "Steam has just ended early twice. Let it run for a minute first. Nothing was changed."; exit 1; }
+	renew || echo "The newest Gamescope couldn't be fetched."
+	[[ -x $HERE/gamescope/gamescope ]] || { echo "DuoShine's own Gamescope isn't here. Nothing was changed."; exit 1; }
 	"$HERE/gamescope/gamescope" --help >/dev/null 2>&1 || { echo "DuoShine's Gamescope doesn't run on this version of SteamOS. Nothing was changed."; exit 1; }
-	mkdir -p "$DROP"; rm -f "$FLAG.up"
+	mkdir -p "$DROP"; rm -f "$FLAG".*
+	path=$(systemctl --user show-environment | sed -n 's/^PATH=//p')
+	printf '%s\n' "[Service]" "Environment=PATH=$HERE/gamescope/path:${path:-/usr/local/sbin:/usr/local/bin:/usr/bin}" >"$DROP/duoshine.conf"
+	systemctl --user daemon-reload
 	echo "$size" >"$FLAG"
-	path=$(systemctl --user show-environment | sed -n 's/^PATH=//p'); path=${path:-/usr/local/sbin:/usr/local/bin:/usr/bin}
-	printf '%s\n' "[Service]" "Environment=PATH=$HERE/gamescope/path:$path" "Environment=DUOSHINE_SCREEN=$size" "Environment=DUOSHINE_HDR=1000" >"$DROP/duoshine.conf"
-	# This watches from outside the session it is about to restart.
-	systemd-run --user --collect --quiet "$HERE/bin/duoshine-screen" watch
-	restart_session ;;
-watch)
-	for _ in {1..40}; do
-		sleep 1
-		[[ -f $FLAG ]] || exit 0
-		if [[ -f $FLAG.up ]] && pgrep -x steam >/dev/null; then echo "Gaming Mode is on the device's own screen."; exit 0; fi
-	done
-	echo "Gaming Mode didn't come back, so the TV has it again."; undo ;;
-off) if [[ -f $FLAG ]]; then undo; else echo "Gaming Mode is on the TV already."; fi ;;
-state) [[ -f $FLAG ]] && cat "$FLAG" || echo off ;;
-*) sed -n '2,4p' "$0" | sed 's/^# \?//' ;;
+	if gaming_mode; then login_anew; else echo "Ready. Return to Gaming Mode now, and it comes up on your device's own screen."; fi ;;
+off)
+	was=$([[ -f $FLAG ]] && echo on)
+	rm -f "$DROP/duoshine.conf" "$FLAG" "$FLAG".*; systemctl --user daemon-reload
+	if [[ -z $was ]]; then echo "Gaming Mode is on the TV already."
+	elif gaming_mode; then login_anew; else echo "Gaming Mode will be on the TV again."; fi ;;
+state) if [[ -f $FLAG ]]; then cat "$FLAG"; else echo off; fi ;;
+renew) [[ ! -d $HERE/gamescope ]] || renew ;;
+"") if [[ -f $FLAG ]]; then echo "On your device's own screen, $(<"$FLAG")."; else echo "On the TV."; cat "$FLAG.why" 2>/dev/null; fi ;;
+*) sed -n '2,7p' "$0" | sed 's/^# \?//' ;;
 esac

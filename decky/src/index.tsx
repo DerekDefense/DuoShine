@@ -117,7 +117,7 @@ const askForScreen = (on: boolean) => showModal(
   <ConfirmModal
     strTitle={on ? "Move Gaming Mode to your device?" : "Bring Gaming Mode back to the TV?"}
     strDescription={on
-      ? "Gaming Mode restarts on a screen made for your device: its exact size and speed, with HDR. The TV stays dark and a running game is closed. Open DuoLight again after a few seconds. This switch brings the TV back, and so does restarting the PC."
+      ? "Gaming Mode restarts on a screen made for your device: its exact size and speed, with HDR. The TV stays dark and a running game is closed. If Steam has only just started, it waits until its first minute is over. Then open DuoLight again. This switch brings the TV back, and so does restarting the PC."
       : "Gaming Mode restarts on the TV. A running game is closed."}
     strOKButtonText={on ? "Move it" : "Use the TV"}
     onOK={async () => {

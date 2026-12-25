@@ -1,5 +1,6 @@
 #!/bin/bash
 # Runs a real Gamescope without a screen, DuoShine capturing it, and DuoLight's probe playing from it. For CI, in an Arch container.
+# With /dev/uinput also whether a mouse, a click and a controller from the device arrive in the game.
 #   try_gamescope.sh PACKAGE_FOLDER PROBE
 set -uo pipefail
 package=$(realpath "$1") probe=$(realpath "$2")
@@ -9,6 +10,8 @@ eval "$(dbus-launch --sh-syntax)"
 pipewire >/tmp/pipewire.log 2>&1 & sleep 1; wireplumber >/tmp/wireplumber.log 2>&1 & pipewire-pulse >/tmp/pulse.log 2>&1 & sleep 2
 
 echo "== Gamescope: $(gamescope --version 2>&1 | grep -o 'version.*' | head -1), output 3840x2160"
+# What gamescope-on-own-screen sets, and a seat without a login screen
+export DUOSHINE_INPUT=1 WLR_LIBINPUT_NO_DEVICES=1 LIBSEAT_BACKEND=builtin SEATD_VTBOUND=0
 "${GAMESCOPE:-gamescope}" --backend headless -W 3840 -H 2160 -w 1920 -h 1080 -r 60 --xwayland-count 2 -- bash -c 'env | grep -E "DISPLAY" >/tmp/gs-env; exec sleep 3000' >/tmp/gamescope.log 2>&1 &
 sleep 5; cat /tmp/gs-env; pgrep -a gamescope | head -2
 # A stand-in game on the display that games get, with marks at its edges to see whether anything is cut off.
@@ -36,9 +39,20 @@ echo "== the screens games saw while playing"; cat /tmp/during
 sleep 2; echo "== and afterwards"; games
 ffmpeg -v error -y -sseof -0.2 -i /tmp/last.hevc -update 1 -q:v 4 /tmp/last.jpg 2>&1 | head -3; ffmpeg -v error -y -i /tmp/last.hevc -frames:v 1 -q:v 4 /tmp/first.jpg
 for f in first last; do [[ -f /tmp/$f.jpg ]] && base64 -w 400 /tmp/$f.jpg | sed "s/^/PICTURE gamescope-$f /"; done
+fine=1
+if [[ -e /dev/uinput ]]; then
+	echo "== mouse and controller"; pkill ffplay; sleep 1
+	DISPLAY=:1 stdbuf -oL xev -geometry 1336x940 >/tmp/xev.log 2>&1 & sleep 2; : >/tmp/xev.log
+	(sleep 4; for e in /dev/input/event*; do printf '%s: %s\n' "$e" "$(cat /sys/class/input/"${e##*/}"/device/name)"; done >/tmp/devices) &
+	timeout 60 "$probe" play 127.0.0.1 game=Desktop codec=hevc speed=30 screen=1336x940 megabits=20 seconds=3 touch=yes | tail -3
+	cat /tmp/devices
+	for what in MotionNotify ButtonPress; do echo "$what in the game: $(grep -c $what /tmp/xev.log)"; grep -q $what /tmp/xev.log || fine=; done
+	grep -qiE "Sunshine.*(pad|controller|dualsense|xbox)" /tmp/devices || { echo "no controller"; fine=; }
+	grep -iE "seat|libinput|device" /tmp/gamescope.log | tail -20 | cut -c1-200
+fi
 echo "== DuoShine's log"; grep -aE 'gamescope|DuoShine|Error|Fatal|PyroWave|negotiat|pipewire' /tmp/sunshine.log | cut -c1-240 | tail -60
 echo "== Gamescope's log"; tail -25 /tmp/gamescope.log | cut -c1-200
 
 kill %1 2>/dev/null
 # Only this counts as passed: a picture of the asked size that came out of Gamescope.
-[[ $(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 /tmp/last.hevc 2>/dev/null | tail -1) == [0-9]*,[0-9]* ]]
+[[ -n $fine && $(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 /tmp/last.hevc 2>/dev/null | tail -1) == [0-9]*,[0-9]* ]]

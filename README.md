@@ -18,7 +18,17 @@ In Desktop Mode, open Konsole:
 curl -fsSL https://raw.githubusercontent.com/DerekDefense/DuoShine/main/steamos/install.sh | bash
 ```
 
-It asks for no password. Everything goes into your home folder (`~/.local/share/duoshine`, settings in `~/.config/duoshine`, one service in `~/.config/systemd/user`). It starts with the PC, next to Gaming Mode and never in its way. If another Sunshine is running, it stops and says so.
+It asks for no password. Everything goes into your home folder (`~/.local/share/duoshine`, settings in `~/.config/duoshine`, one service in `~/.config/systemd/user`). It starts with the PC, next to Gaming Mode and never in its way.
+
+**If you have Sunshine already,** only one of the two can run. The installer stops and says so if it finds one. Turn the old one off, and it can stay installed:
+
+| Yours came as | Off | On again, after `duoshine stop` |
+| --- | --- | --- |
+| Flatpak (Discover) | quit it in its tray icon, and remove it from *System Settings, Autostart* if it is there | start it from the menu |
+| a service | `systemctl --user disable --now sunshine` (newer ones: `app-dev.lizardbyte.app.Sunshine`) | the same with `enable` |
+| a Decky plugin | its switch in Quick Access | the same switch |
+
+Its settings and pairings stay as they are. DuoShine has its own, so your devices see it as another PC, once to be paired.
 
 Then open DuoLight. The PC should be there. Choose it, and type the four digits it shows into the panel, or into Konsole:
 
@@ -33,7 +43,7 @@ If the terminal doesn't know `duoshine`, use `~/.local/bin/duoshine`.
 | `duoshine status` | is it running, and what is streaming |
 | `duoshine games off` | show only Gaming Mode on the device, not each game |
 | `duoshine web` | name and password for all of Sunshine's settings at https://localhost:47990 |
-| `duoshine check` | what this PC can do. Changes nothing, and has nothing private in it |
+| `duoshine check` | what this PC can do, in Desktop Mode also what it could the last time in Gaming Mode. Changes nothing, and has nothing private in it |
 | `duoshine log` | the last messages |
 | `duoshine stop` | off until `duoshine start` |
 | `duoshine update` | the newest version |
@@ -52,12 +62,14 @@ With [Decky Loader](https://decky.xyz) installed, turn on Developer Mode in Deck
 SteamOS gives Gaming Mode's picture to other programs in ordinary colour only, however good the TV is. So DuoShine brings its own copy of Gamescope, the program behind Gaming Mode, with a change that offers HDR:
 
 ```bash
-duoshine screen on      # and off, or the switch in the panel
+duoshine screen on      # in Desktop Mode. Then return to Gaming Mode
 ```
 
-Gaming Mode restarts on a screen that exists only for your device: its exact size and speed, with HDR. **The TV stays dark meanwhile and a running game is closed.** Without it, streaming works from the TV as usual, in SDR.
+Or use the switch in the panel, in Gaming Mode itself. Gaming Mode then runs on a screen that exists only for your device: its exact size and speed, with HDR. **The TV stays dark meanwhile, and a running game is closed.** Without it, streaming works from the TV as usual, in SDR. The way back is the switch, `duoshine screen off`, or restarting the PC.
 
-This can't lock you out. The switch is kept in a folder that is emptied at every start of the PC, so a restart always brings SteamOS's own Gaming Mode back. If DuoShine's Gamescope doesn't start, SteamOS's takes over at once, and if Gaming Mode isn't back within 40 seconds, the switch turns itself off. SteamOS's own files are never touched.
+Moving Gaming Mode means logging in anew, which SteamOS does by itself in a few seconds. Right after a start it waits until Steam has run for a minute, because SteamOS takes a Steam that ends sooner for a broken one.
+
+This can't lock you out. The switch is kept in a folder that is emptied at every start of the PC. Every start of DuoShine's Gamescope is on trial for a minute, and if it ends sooner, the next login is SteamOS's own again; `duoshine screen` then says why. The same happens if it fails again and again later. SteamOS's own files are never touched.
 
 ### Optional extras, which need your password
 
@@ -74,7 +86,11 @@ What is above is for Gaming Mode. In Desktop Mode there is no Gamescope to take 
 
 1. Download the installer from the [newest build](https://github.com/DerekDefense/DuoShine/releases/tag/latest) and run it. Windows will say it doesn't know who made it, because it isn't signed. If you have Sunshine already, it takes its place and keeps its settings.
 2. Open https://localhost:47990, choose a name and a password, and type DuoLight's four digits under *PIN*.
-3. For a screen of the device's shape with HDR, run `duoshine-screen.ps1` from the `windows` folder [here](windows/duoshine-screen.ps1) in PowerShell as administrator. It uses the free, signed [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver), asks before installing it, and `-Undo` puts your settings back.
+3. For a screen of the device's shape with HDR, run `duoshine-screen.ps1` from the `windows` folder [here](windows/duoshine-screen.ps1) in PowerShell as administrator:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\duoshine-screen.ps1
+   ```
+   It uses the free, signed [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver), asks before installing it, and `-Undo` puts your settings back.
 
 PyroWave isn't offered on Windows yet.
 

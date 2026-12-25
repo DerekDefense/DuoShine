@@ -43,11 +43,18 @@ main() {
 	if [[ ! -f $config/sunshine.conf ]]; then
 		printf '%s\n' "sunshine_name = $(uname -n)" 'capture = gamescope' 'upnp = disabled' 'origin_web_ui_allowed = pc' >"$config/sunshine.conf"
 	fi
-	if [[ ! -f $config/local.json ]]; then # for the panel in Gaming Mode; `duoshine web` shows it
-		(umask 077; python3 -c 'import json, secrets; print(json.dumps({"user": "duoshine", "password": secrets.token_urlsafe(18)}))' >"$config/local.json")
-		"$to/bin/duoshine" link
-		(cd "$to"; CONFIGURATION_DIRECTORY=$config LD_LIBRARY_PATH=$to/lib "$to/bin/sunshine" "$config/sunshine.conf" --creds duoshine \
-			"$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["password"])' "$config/local.json")" >/dev/null 2>&1) || true
+	"$to/bin/duoshine" link
+	# For the panel in Gaming Mode; `duoshine web` shows it. Written down only once DuoShine itself has taken it, so that a
+	# second run mends what a first one couldn't finish.
+	if [[ ! -f $config/local.json ]] || ! grep -q '"username"' "$config/sunshine/sunshine_state.json" 2>/dev/null; then
+		local password said; password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(18))')
+		if ! said=$(cd "$to" && CONFIGURATION_DIRECTORY=$config LD_LIBRARY_PATH=$to/lib "$to/bin/sunshine" "$config/sunshine.conf" --creds duoshine "$password" 2>&1) ||
+			! grep -q '"username"' "$config/sunshine/sunshine_state.json" 2>/dev/null; then
+			echo "DuoShine is in place but doesn't start on this PC:"; tail -5 <<<"${said//"$password"/…}"
+			echo "Nothing else was changed. \`duoshine uninstall\` takes it away again, and running this once more tries again."
+			exit 1
+		fi
+		(umask 077; printf '{"user": "duoshine", "password": "%s"}\n' "$password" >"$config/local.json")
 	fi
 	systemctl --user daemon-reload
 	systemctl --user enable duoshine.service

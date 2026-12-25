@@ -398,6 +398,9 @@ int main(int argc, char *argv[]) {
 #ifdef __linux__
   // duoshine: at the start of the PC, Gaming Mode may come up after this. As long as it isn't there, nothing can be said about
   // what the graphics card can encode, and devices would be told only of H.264. So look again as soon as there is a picture.
+  if (config::video.capture == "gamescope") {
+    platf::streaming_will_stop();  // Gives Steam its own screen size back, if DuoShine stopped in the middle of a game
+  }
   std::thread gaming_mode_thread {[shutdown_event] {
     while (!shutdown_event->peek() && !video::encoder_found() && config::video.capture == "gamescope") {
       std::this_thread::sleep_for(1s);

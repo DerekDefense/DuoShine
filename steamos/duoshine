@@ -50,6 +50,8 @@ run) # what the service starts
 	link_libraries
 	python3 "$HERE/bin/duoshine-games" "$CONFIG" || true
 	cd "$HERE" || exit 1
+	# In Gaming Mode nobody has a terminal, so its answers are written down for `duoshine check` in Desktop Mode.
+	(sleep 60; if pgrep gamescope >/dev/null; then bash "$HERE/bin/duoshine-check" >"$CONFIG/check-in-gaming-mode.txt" 2>/dev/null; fi) &
 	export CONFIGURATION_DIRECTORY=$CONFIG LD_LIBRARY_PATH=$HERE/lib
 	exec "$HERE/bin/sunshine" "$CONFIG/sunshine.conf" ;;
 status) if systemctl --user is-active --quiet $UNIT; then api GET /api/duoshine; else say '{"running": false}'; fi ;;
@@ -66,10 +68,12 @@ games)
 address) ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1 ;;
 web) python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print("https://localhost:47990\nname:", d["user"], "\npassword:", d["password"])' "$CONFIG/local.json" ;;
 log) journalctl --user -u $UNIT -n "${2:-80}" --no-pager -o cat ;;
-check) exec bash "$HERE/bin/duoshine-check" ;;
+check)
+	bash "$HERE/bin/duoshine-check"
+	if ! pgrep gamescope >/dev/null && [[ -s $CONFIG/check-in-gaming-mode.txt ]]; then say "" "The last time Gaming Mode ran" "=============================="; cat "$CONFIG/check-in-gaming-mode.txt"; fi ;;
 extras) exec bash "$HERE/bin/duoshine-extras" "${@:2}" ;;
 screen) exec bash "$HERE/bin/duoshine-screen" "${@:2}" ;;
-update) curl -fsSL https://raw.githubusercontent.com/DerekDefense/DuoShine/main/steamos/install.sh | bash ;;
+update) curl -fsSL https://raw.githubusercontent.com/DerekDefense/DuoShine/main/steamos/install.sh | bash && bash "$HERE/bin/duoshine-screen" renew ;;
 uninstall)
 	[[ ! -f ${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/duoshine-screen ]] || bash "$HERE/bin/duoshine-screen" off
 	systemctl --user disable --now $UNIT 2>/dev/null

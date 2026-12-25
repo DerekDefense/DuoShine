@@ -171,8 +171,44 @@ namespace gamescope {
       }
     }
 
+    /// The PC's own sizes, kept on Gamescope's display itself: they outlive DuoShine if it stops in the middle of a game,
+    /// and are gone together with the Gaming Mode they belong to.
+    std::optional<sizes_t> kept() const {
+      std::array<std::optional<long>, 4> n;
+      for (int i = 0; i < 4; ++i) {
+        n[i] = property(displays[0], "DUOSHINE_OWN_SIZES", i);
+      }
+      if (!n[0] || !n[1] || !n[2] || !n[3]) {
+        return std::nullopt;
+      }
+      sizes_t result;
+      for (std::size_t server = 0; server < result.size(); ++server) {
+        if (auto width = *n[server * 2], height = *n[server * 2 + 1]; width > 0 && height > 0) {
+          result[server] = size_t {(int) width, (int) height};
+        }
+      }
+      return result;
+    }
+
+    void keep(const sizes_t &own) const {
+      std::array<long, 4> n {};
+      for (std::size_t server = 0; server < own.size(); ++server) {
+        if (own[server]) {
+          n[server * 2] = own[server]->first;
+          n[server * 2 + 1] = own[server]->second;
+        }
+      }
+      XChangeProperty(displays[0], DefaultRootWindow(displays[0]), XInternAtom(displays[0], "DUOSHINE_OWN_SIZES", False), XA_CARDINAL, 32, PropModeReplace, reinterpret_cast<unsigned char *>(n.data()), n.size());
+      XSync(displays[0], False);
+    }
+
+    void forget() const {
+      XDeleteProperty(displays[0], DefaultRootWindow(displays[0]), XInternAtom(displays[0], "DUOSHINE_OWN_SIZES", False));
+      XSync(displays[0], False);
+    }
+
   private:
-    static std::optional<long> property(Display *display, const char *name) {
+    static std::optional<long> property(Display *display, const char *name, long place = 0) {
       auto atom = XInternAtom(display, name, True);
       if (atom == None) {
         return std::nullopt;
@@ -183,7 +219,7 @@ namespace gamescope {
       unsigned long left;
       unsigned char *data = nullptr;
       std::optional<long> value;
-      if (XGetWindowProperty(display, DefaultRootWindow(display), atom, 0, 1, False, XA_CARDINAL, &type, &format, &count, &left, &data) == Success && data && count && format == 32) {
+      if (XGetWindowProperty(display, DefaultRootWindow(display), atom, place, 1, False, XA_CARDINAL, &type, &format, &count, &left, &data) == Success && data && count && format == 32) {
         value = *reinterpret_cast<long *>(data);
       }
       if (data) {
@@ -196,8 +232,7 @@ namespace gamescope {
   };
 
   /// What Steam and games saw before the first stream, to give back after the last one.
-  static std::mutex original_mutex;
-  static std::optional<control_t::sizes_t> original;
+  static std::mutex sizes_mutex;
 
   /// Where the game is in Gamescope's picture: as large as fits, in the middle.
   struct part_t {
@@ -275,9 +310,9 @@ namespace gamescope {
         BOOST_LOG(info) << "[gamescope] Gaming Mode's own screen is now "sv << wanted_width << 'x' << wanted_height;
       } else if (control_t control; control) {
         {
-          std::lock_guard lock {original_mutex};
-          if (!original) {
-            original = control.sizes();
+          std::lock_guard lock {sizes_mutex};
+          if (!control.kept()) {
+            control.keep(control.sizes());
           }
         }
         control_t::size_t wanted {wanted_width, wanted_height};
@@ -383,15 +418,14 @@ namespace platf {
 
   /// Gives games back the screen they had before.
   void gamescope_restore() {
-    std::lock_guard lock {gamescope::original_mutex};
-    if (!gamescope::original) {
-      return;
-    }
+    std::lock_guard lock {gamescope::sizes_mutex};
     if (gamescope::control_t control; control) {
-      control.set_sizes(*gamescope::original);
-      BOOST_LOG(info) << "[gamescope] Steam and games have their own screen sizes back"sv;
+      if (auto own = control.kept()) {
+        control.set_sizes(*own);
+        control.forget();
+        BOOST_LOG(info) << "[gamescope] Steam and games have their own screen sizes back"sv;
+      }
     }
-    gamescope::original.reset();
   }
 
   std::vector<std::string> gamescope_display_names() {
