@@ -17,6 +17,8 @@ main() {
 
 	# Everything is fetched and checked in a folder of its own before anything of the old version is touched.
 	local work=$HOME/.local/share/duoshine-new
+	trap 'rm -rf "${HOME:?}/.local/share/duoshine-new"' EXIT # whatever happens, nothing half done stays behind
+	rm -rf "${HOME:?}/.local/share/duoshine-new"
 	mkdir -p "$work/files"
 	echo "Fetching DuoShine…"
 	if [[ -f $from ]]; then cp "$from" "$work/duoshine.tar.gz"; else
@@ -24,17 +26,17 @@ main() {
 		curl -fsSL -o "$work/sum" "$from.sha256"
 		(cd "$work" && echo "$(awk '{print $1}' sum)  duoshine.tar.gz" | sha256sum -c --quiet) || { echo "The download is damaged. Nothing was changed."; exit 1; }
 	fi
-	tar -xzf "$work/duoshine.tar.gz" -C "$work/files"
+	tar -xzf "$work/duoshine.tar.gz" -C "$work/files" 2>/dev/null || { echo "The package can't be read. Nothing was changed."; exit 1; }
 	[[ -x $work/files/bin/sunshine && -x $work/files/bin/duoshine ]] || { echo "The package isn't complete. Nothing was changed."; exit 1; }
 
 	systemctl --user stop duoshine.service 2>/dev/null || true
 	mkdir -p "$to" "$config/sunshine" "$HOME/.config/systemd/user" "$HOME/.local/bin"
+	chmod 700 "$config"
 	local part
 	for part in bin spare share; do # whole folders are swapped, so no file of an old version is left among the new
 		[[ ! -d $to/$part ]] || rm -rf "${HOME:?}/.local/share/duoshine/${part:?}"
 		mv "$work/files/$part" "$to/$part"
 	done
-	rm -rf "${HOME:?}/.local/share/duoshine-new"
 	ln -sf "$to/bin/duoshine" "$HOME/.local/bin/duoshine"
 	cp "$to/share/duoshine.service" "$HOME/.config/systemd/user/"
 

@@ -16,7 +16,9 @@ restart_session() { systemctl --user daemon-reload; systemctl --user restart $SE
 fetch() {
 	local from=https://github.com/DerekDefense/DuoShine/releases/download/latest/duoshine-gamescope.tar.gz new=$HERE/gamescope-new
 	mkdir -p "$new" && curl -fL --progress-bar -o "$new/it.tar.gz" "$from" && curl -fsSL -o "$new/sum" "$from.sha256" &&
-		(cd "$new" && echo "$(awk '{print $1}' sum)  it.tar.gz" | sha256sum -c --quiet) && tar -xzf "$new/it.tar.gz" -C "$HERE" && rm -f "$new/it.tar.gz" "$new/sum" && rmdir "$new"
+		(cd "$new" && echo "$(awk '{print $1}' sum)  it.tar.gz" | sha256sum -c --quiet) && tar -xzf "$new/it.tar.gz" -C "$HERE"
+	rm -f "$new/it.tar.gz" "$new/sum"; rmdir "$new"
+	[[ -x $HERE/gamescope/gamescope ]]
 }
 undo() { rm -f "$DROP/duoshine.conf" "$FLAG" "$FLAG.up"; restart_session; }
 
