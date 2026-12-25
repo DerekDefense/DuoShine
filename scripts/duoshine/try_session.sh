@@ -8,12 +8,12 @@ if [[ -z ${INSIDE:-} ]]; then INSIDE=1 exec unshare -m "$0" "$valve"; fi
 
 # A machine of its own, as far as this needs one
 mount --make-rprivate /
-exec {files}< <(tar -C "$valve" -c .)     # read before /tmp is covered: they may well be in there
+exec {files}<"$valve"     # held open, because /tmp is about to be covered and they may well be in there
 for d in /run /tmp /etc/sddm.conf.d /usr/lib/steamos; do [[ -d $d ]] || made+=("$d"); mkdir -p "$d"; mount -t tmpfs tmpfs "$d"; done
 mkdir -p /run/systemd/system /run/user/0 /tmp/bin; chmod 700 /run/user/0
 export XDG_RUNTIME_DIR=/run/user/0 HOME=/tmp/deck DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/0/bus PATH=/tmp/bin:$PATH
 units=$HOME/.local/share/systemd/user; to=$HOME/.local/share/duoshine; mkdir -p "$units" "$to/bin" "$to/gamescope/path" "$HOME/.steam" /tmp/valve
-tar -C /tmp/valve -x <&$files; valve=/tmp/valve
+cp /proc/$$/fd/$files/* /tmp/valve/; valve=/tmp/valve
 [[ -s $valve/gamescope-session.service ]] || { echo "Valve's files aren't there"; exit 1; }
 cp "$valve"/*.service "$valve"/*.target "$units/"
 cp "$valve"/{gamescope-session,steam-launcher,steam-short-session-tracker} /usr/lib/steamos/; cp "$valve/start-gamescope-session" /tmp/bin/; chmod +x /usr/lib/steamos/* /tmp/bin/*
