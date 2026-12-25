@@ -8,7 +8,7 @@ case $1 in
 record)
 	mkdir -p $XDG_RUNTIME_DIR "$HOME/.local/share" "$config/sunshine"; chmod 700 $XDG_RUNTIME_DIR
 	stay tcpdump tcpdump -i any -nn -s 512 -B 65536 --immediate-mode -w /tmp/packets.pcap
-	stay owners bash -c 'while :; do ss -tunapOH; sleep 0.3; done | awk "{print \$1, \$5, \$6, \$7}" | awk "!seen[\$0]++ {print; fflush()}"'; sleep 2 ;;
+	stay owners bash -c 'while :; do ss -tunapOH; sleep 0.3; done | awk "{line = \$1 \" \" \$5 \" \" \$6 \" \" \$7} !seen[line]++ {print line; fflush()}"'; sleep 2 ;;
 part) printf '%s\t%s\n' "$(date +%s.%3N)" "$2" >>/tmp/parts; echo "PART $2" ;;
 gaming-mode) # as in try_gamescope.sh, with SteamOS's name service beside it
 	mkdir -p /run/dbus; dbus-daemon --system --fork; stay avahi avahi-daemon; stay bus dbus-daemon --session --address=$DBUS_SESSION_BUS_ADDRESS --nofork; sleep 1
