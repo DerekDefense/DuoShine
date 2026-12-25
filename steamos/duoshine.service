@@ -8,7 +8,8 @@ StartLimitBurst=8
 
 [Service]
 ExecStart=%h/.local/share/duoshine/bin/duoshine run
-Restart=on-failure
+# Also when it ends in an orderly way, as it does if another program has one of its ports just then.
+Restart=always
 RestartSec=5
 # Gaming Mode's own X display takes the orders about the size of games.
 Environment=DISPLAY=:0

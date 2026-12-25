@@ -3,7 +3,7 @@
 # With /dev/uinput also whether a mouse, a click and a controller from the device arrive in the game.
 #   try_gamescope.sh PACKAGE_FOLDER PROBE
 set -uo pipefail
-package=$(realpath "$1") probe=$(realpath "$2")
+package=$(realpath "$1") probe=$(realpath "$2") here=$(realpath "$(dirname "$0")")
 export HOME=/tmp/deck XDG_RUNTIME_DIR=/tmp/run DUO_PROBE=/tmp/probe; mkdir -p "$HOME/.local/share" "$HOME/.config/duoshine/sunshine" $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR
 cp -r "$package" "$HOME/.local/share/duoshine"
 eval "$(dbus-launch --sh-syntax)"
@@ -30,8 +30,9 @@ cd "$HOME/.local/share/duoshine"
 export CONFIGURATION_DIRECTORY=$HOME/.config/duoshine LD_LIBRARY_PATH=$PWD/lib DISPLAY=$(sed -n 's/^DISPLAY=//p' /tmp/gs-env | head -1)
 [[ -n $DISPLAY ]] || export DISPLAY=:0
 bin/sunshine "$HOME/.config/duoshine/sunshine.conf" --creds trial trial >/dev/null 2>&1
-bin/sunshine "$HOME/.config/duoshine/sunshine.conf" >/tmp/sunshine.log 2>&1 & sleep 6
-echo "== what this system lacks: $(ldd bin/sunshine | grep 'not found' | tr '\n' ' ')"; pgrep -f bin/sunshine >/dev/null || { echo "DuoShine doesn't run:"; head -20 /tmp/sunshine.log; }
+bin/sunshine "$HOME/.config/duoshine/sunshine.conf" >/tmp/sunshine.log 2>&1 &
+for _ in {1..80}; do grep -q "Configuration UI available" /tmp/sunshine.log && break; sleep 0.5; done; sleep 1
+echo "== what this system lacks: $(ldd bin/sunshine | grep 'not found' | tr '\n' ' ')"; pgrep -f bin/sunshine >/dev/null || { echo "DuoShine doesn't run:"; tail -5 /tmp/sunshine.log; }
 echo "== still the same while nobody plays"; games
 unset LD_LIBRARY_PATH
 (timeout 40 "$probe" pair 127.0.0.1 1234 & sleep 3; curl -sk -u trial:trial -H 'Content-Type: application/json' -d '{"pin":"1234","name":"probe"}' https://127.0.0.1:47990/api/pin; wait)
@@ -55,7 +56,7 @@ fi
 alive "after mouse and controller"
 if command -v gcc >/dev/null; then
 	echo "== opening, closing and changing the size, 150 times, letting go gently and not"
-	gcc -O1 -w scripts/duoshine/gamescope_stress.c -o /tmp/stress $(pkg-config --cflags --libs libpipewire-0.3)
+	gcc -O1 -w "$here/gamescope_stress.c" -o /tmp/stress $(pkg-config --cflags --libs libpipewire-0.3)
 	node=$(pw-dump | python3 -c 'import json, sys; [print(n["info"]["props"]["object.serial"]) for n in json.load(sys.stdin) if (n.get("info") or {}).get("props", {}).get("node.name") == "gamescope"]')
 	DISPLAY=:1 SDL_VIDEODRIVER=x11 SDL_RENDER_DRIVER=software SDL_AUDIODRIVER=dummy ffplay -loglevel error -fs -an -f lavfi -i testsrc2=size=1336x940:rate=60 >/dev/null 2>&1 & sleep 2
 	for pause in 60 0; do timeout 240 /tmp/stress "$node" 75 $pause || fine=; done
