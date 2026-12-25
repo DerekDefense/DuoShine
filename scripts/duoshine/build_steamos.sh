@@ -19,7 +19,7 @@ cp steamos/{duoshine,duoshine-games,duoshine-check,duoshine-extras,duoshine-scre
 cp steamos/duoshine.service "$p/share/"
 DESTDIR=$out/install cmake --install build-steamos >/dev/null
 cp -r "$out/install/duoshine/share/sunshine" "$p/share/"
-cp LICENSE "$p/share/"; cp third-party/pyrowave/LICENSE "$p/share/LICENSE-pyrowave"
+cp SUNSHINE.json LICENSE "$p/share/"; cp third-party/pyrowave/LICENSE "$p/share/LICENSE-pyrowave"
 [[ ! -f decky/DuoShine-decky.zip ]] || cp decky/DuoShine-decky.zip "$p/share/"
 
 # Everything it links to goes along, except the C library itself and what belongs to the graphics driver.
@@ -34,6 +34,9 @@ for file in "$p"/spare/*; do
 	cp -L "/usr/share/doc/$package/copyright" "$p/share/libraries/$package.txt"
 	dpkg-query -W -f '${Package} ${Version} (Ubuntu source package ${source:Package})\n' "$package"
 done | sort -u >"$p/share/libraries/LIST.txt"
+# None of them may be older than what Ubuntu offers, or known holes would go along.
+old=$(apt list --upgradable 2>/dev/null | sed -n 's|/.*||p' | grep -xFf <(awk '{print $1}' "$p/share/libraries/LIST.txt") || true)
+[[ -z $old || -n ${OLD_LIBRARIES_ARE_FINE:-} ]] || { echo "Ubuntu has updates for libraries that would go along:" $old; exit 1; }
 
 # Whatever the program itself asks for must be there or be the system's own.
 for name in $(readelf -d "$p/bin/sunshine" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do

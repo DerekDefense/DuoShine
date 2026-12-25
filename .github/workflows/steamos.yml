@@ -35,6 +35,8 @@ jobs:
             libcap-dev libcurl4-openssl-dev libdrm-dev libevdev-dev libgbm-dev libminiupnpc-dev libnuma-dev libopus-dev libpipewire-0.3-dev libpulse-dev \
             libssl-dev libsystemd-dev libudev-dev libva-dev libvulkan-dev libwayland-dev libx11-dev libxcb-shm0-dev libxcb-xfixes0-dev libxcb1-dev \
             libxfixes-dev libxrandr-dev libxtst-dev libglib2.0-dev libegl-dev
+          # GitHub's machine comes with libraries that can be weeks old, and DuoShine takes some along. build_steamos.sh checks this.
+          apt list --upgradable 2>/dev/null | sed -n 's|^\(lib[^/]*\)/.*|\1|p' | sudo xargs -r apt-get install -y -qq --only-upgrade >/dev/null
       - run: "[ ! -f decky/build.sh ] || bash decky/build.sh"
       - run: scripts/duoshine/build_steamos.sh out
         env:

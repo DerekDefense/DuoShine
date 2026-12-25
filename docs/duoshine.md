@@ -52,9 +52,13 @@ Everything DuoShine changes in Sunshine's files is marked `duoshine` in a commen
 
 ## Getting Sunshine's updates
 
+`SUNSHINE.json` says which Sunshine is in DuoShine and which later security fixes were brought over on their own. Every day `sunshine.yml` compares it with the advisories Sunshine publishes, and opens an issue if one is missing. To bring over a single fix: `git show COMMIT -- src tests | patch -p1`, put right what doesn't fit, keep its author, name the commit, run its tests (below), and note it in `SUNSHINE.json`. To take a whole version:
+
 ```bash
 git remote add sunshine https://github.com/LizardByte/Sunshine
 git fetch sunshine --tags && git merge vYYYY.MMDD.HHMMSS
 ```
 
-Its README lives on as `docs/sunshine.md`, and its workflows were removed. Leave them out if a merge brings them back.
+Then set `release` and `commit` in `SUNSHINE.json` and take out the fixes that are now in it. Its README lives on as `docs/sunshine.md`, and its workflows were removed. Leave them out if a merge brings them back.
+
+Sunshine's own tests, with DuoShine's: `cmake -B build-tests -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTS=ON -DBUILD_DOCS=OFF -DSUNSHINE_ENABLE_CUDA=OFF -DSUNSHINE_ENABLE_TRAY=OFF && ninja -C build-tests test_sunshine && (cd build-tests/tests && ./test_sunshine)`. Without a desktop or the internet, those for sound, the pointer and downloads are skipped or fail.

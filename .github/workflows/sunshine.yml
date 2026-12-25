@@ -1,0 +1,25 @@
+name: Sunshine
+
+# Says, every day, whether Sunshine has published a security fix that DuoShine lacks. Red, and an issue, if so.
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  push:
+    branches: [main]
+    paths: [SUNSHINE.json, scripts/duoshine/watch_sunshine.py, .github/workflows/sunshine.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: python3 scripts/duoshine/watch_sunshine.py --issue
+        env:
+          GH_TOKEN: ${{ github.token }}
