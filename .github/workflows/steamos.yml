@@ -77,6 +77,17 @@ jobs:
             pacman -Syu --noconfirm --needed git gamescope pipewire pipewire-pulse wireplumber dbus vulkan-swrast mesa mesa-utils xorg-xwininfo xorg-xev xorg-xwayland python ffmpeg curl opus expat openssl inetutils which procps-ng >/dev/null
             GAMESCOPE=$PWD/gamescope bash scripts/duoshine/try_gamescope.sh package duo-probe/duo-probe'
 
+  # `duoshine screen` with SteamOS's own session, whose newest files are public. If Valve changes it, this is where it shows.
+  session:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: |
+          git clone -q --depth 1 -b jupiter-main/gamescope https://github.com/Jovian-Experiments/pkgbuilds-mirror "$RUNNER_TEMP/valve"
+          sudo scripts/duoshine/try_session.sh "$RUNNER_TEMP/valve"
+
   offer:
     needs: build
     runs-on: ubuntu-24.04
