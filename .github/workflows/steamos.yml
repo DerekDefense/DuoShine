@@ -74,7 +74,7 @@ jobs:
           chmod +x duo-probe/duo-probe gamescope; sudo modprobe uinput; ls -l /dev/uinput
           # The machine's own devices and network, so that a mouse made in there is announced in there too
           docker run --rm --privileged --network host -v /dev:/dev -v /run/udev:/run/udev:ro -v "$PWD:/w" -w /w archlinux:latest bash -c '
-            pacman -Syu --noconfirm --needed git gamescope pipewire pipewire-pulse wireplumber dbus vulkan-swrast mesa mesa-utils xorg-xwininfo xorg-xev xorg-xwayland python ffmpeg curl opus expat openssl inetutils which procps-ng >/dev/null
+            pacman -Syu --noconfirm --needed git gamescope pipewire pipewire-pulse wireplumber dbus vulkan-swrast mesa mesa-utils seatd xorg-xwininfo xorg-xev xorg-xwayland python ffmpeg curl opus expat openssl inetutils which procps-ng >/dev/null
             GAMESCOPE=$PWD/gamescope bash scripts/duoshine/try_gamescope.sh package duo-probe/duo-probe'
 
   # `duoshine screen` with SteamOS's own session, whose newest files are public. If Valve changes it, this is where it shows.

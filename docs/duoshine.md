@@ -37,6 +37,7 @@ Everything DuoShine changes in Sunshine's files is marked `duoshine` in a commen
 - `gamescope.yml` builds the own Gamescope only when its patch changes, and leaves one that runs without a graphics card in the release "parts" for the trial in `steamos.yml`.
 - `steamos.yml` fetches DuoLight's probe from the branch it was developed on. Change the branch there when that is merged.
 - Gamescope only paints for others when something moves, and changes its size then. The capture allows for that. PipeWire's buffers in memory have to be accepted as `MemFd` too.
+- Gamescope fetches the buffers for a capture on one thread and throws them away on another, without a lock. When a capture ends or changes its size at the wrong moment, it writes into freed memory. Seen once, on a slow machine, where it ended Gamescope. DuoShine therefore pauses a capture before it lets go, and opens as few as it can: with the moment stretched to 30 ms, letting go at once hit it in 10 of 120 captures, and pausing first in none of 120. What is left is Gamescope's own change to a new size, which every program that asks for a size causes, Steam's too. DuoShine's own Gamescope has a lock there.
 - Ubuntu 26.04's Gamescope hangs with its own PipeWire 1.6 as soon as someone captures (fixed by Valve since).
 
 ## Getting Sunshine's updates

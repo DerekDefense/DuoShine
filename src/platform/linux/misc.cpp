@@ -1091,7 +1091,8 @@ namespace platf {
    */
   bool needs_encoder_reenumeration() {
     // We don't track GPU state, so we will always reenumerate. Fortunately, it is fast on Linux.
-    return true;
+    // duoshine: not in Gaming Mode, where every try is another capture of Gamescope, and the card stays what it is.
+    return config::video.capture != "gamescope";
   }
 
   std::shared_ptr<display_t> display(mem_type_e hwdevice_type, const std::string &display_name, const video::config_t &config) {

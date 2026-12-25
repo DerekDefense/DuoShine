@@ -54,6 +54,7 @@ is() { # what, wanted, seconds to wait
 check() { if eval "$2"; then echo "ok    $1"; else echo "WRONG $1"; fails=$((fails + 1)); fi; }
 
 login_screen & login=$!; is "a normal start" STOCK
+if ((fails)); then echo "Nothing starts here, so there is nothing to try."; tail -15 /tmp/manager.log; tail -5 /tmp/session.log; systemctl --user --no-pager status 2>&1 | head -5; exit 1; fi
 check "SteamOS refuses a restart of its session by hand" '! systemctl --user restart gamescope-session.service 2>/dev/null'
 older; screen on 1336x940@120; is "after 'on'" OWN
 check "it was given the made-up screen and SteamOS's own words" 'grep -q "OWN .*--xwayland-count 2.*--backend headless -W 1336 -H 940 -r 120 --hdr-enabled" /tmp/ran'

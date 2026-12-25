@@ -77,6 +77,7 @@ namespace pipewire {
     std::condition_variable frame_cv;
     size_t local_stride = 0;
     bool frame_ready = false;
+    std::atomic<bool> letting_go {false};  // duoshine: the pause is our own
     // duoshine: pictures in memory. One that is still being looked at is never written to, nor freed.
     std::array<std::shared_ptr<std::vector<uint8_t>>, 6> pool;
     std::shared_ptr<std::vector<uint8_t>> front_buffer;
@@ -117,16 +118,16 @@ namespace pipewire {
 
     ~pipewire_t() {
       BOOST_LOG(debug) << "[pipewire] Destroying pipewire_t"sv;
-      if (loop) {
-        BOOST_LOG(debug) << "[pipewire] Stop PW thread loop"sv;
-        pw_thread_loop_stop(loop);
-      }
       try {
-        cleanup_stream();
+        cleanup_stream();  // duoshine: before the loop stops, so that it can be done gently
       } catch (const std::exception &e) {
         BOOST_LOG(error) << "[pipewire] Standard exception caught in ~pipewire_t: "sv << e.what();
       } catch (...) {
         BOOST_LOG(error) << "[pipewire] Unknown exception caught in ~pipewire_t"sv;
+      }
+      if (loop) {
+        BOOST_LOG(debug) << "[pipewire] Stop PW thread loop"sv;
+        pw_thread_loop_stop(loop);
       }
 
       pw_thread_loop_lock(loop);
@@ -210,6 +211,18 @@ namespace pipewire {
       BOOST_LOG(debug) << "[pipewire] Cleaning up stream"sv;
       if (loop && stream_data.stream) {
         pw_thread_loop_lock(loop);
+
+        // duoshine: pause first. Gamescope fetches its buffers on another thread than the one that throws them away when a
+        // capture goes, and only looks whether it is paused before it does. Without this it sometimes writes into memory it
+        // has just freed, which can end Gaming Mode.
+        if (pw_stream_get_state(stream_data.stream, nullptr) == PW_STREAM_STATE_STREAMING) {
+          stream_data.letting_go = true;
+          pw_stream_set_active(stream_data.stream, false);
+          pw_thread_loop_unlock(loop);
+          std::this_thread::sleep_for(50ms);
+          pw_thread_loop_lock(loop);
+          stream_data.letting_go = false;
+        }
 
         // 1. Lock the frame mutex to stop fill_img
         BOOST_LOG(debug) << "[pipewire] Stop fill_img"sv;
@@ -472,7 +485,7 @@ namespace pipewire {
 
       switch (state) {
         case PW_STREAM_STATE_PAUSED:
-          if (d->shared && old == PW_STREAM_STATE_STREAMING) {
+          if (d->shared && old == PW_STREAM_STATE_STREAMING && !d->letting_go) {
             {
               std::scoped_lock lock(d->frame_mutex);
               d->frame_ready = false;

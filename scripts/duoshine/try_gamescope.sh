@@ -11,7 +11,8 @@ pipewire >/tmp/pipewire.log 2>&1 & sleep 1; wireplumber >/tmp/wireplumber.log 2>
 
 echo "== Gamescope: $(gamescope --version 2>&1 | grep -o 'version.*' | head -1), output 3840x2160"
 # What gamescope-on-own-screen sets, and a seat without a login screen
-export DUOSHINE_INPUT=1 WLR_LIBINPUT_NO_DEVICES=1 LIBSEAT_BACKEND=builtin SEATD_VTBOUND=0
+SEATD_VTBOUND=0 seatd >/tmp/seatd.log 2>&1 & sleep 1
+export DUOSHINE_INPUT=1 WLR_LIBINPUT_NO_DEVICES=1 LIBSEAT_BACKEND=seatd
 "${GAMESCOPE:-gamescope}" --backend headless -W 3840 -H 2160 -w 1920 -h 1080 -r 60 --xwayland-count 2 -- bash -c 'env | grep -E "DISPLAY" >/tmp/gs-env; exec sleep 3000' >/tmp/gamescope.log 2>&1 &
 sleep 5; cat /tmp/gs-env; pgrep -a gamescope | head -2
 # A stand-in game on the display that games get, with marks at its edges to see whether anything is cut off.
