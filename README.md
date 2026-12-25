@@ -83,4 +83,4 @@ PyroWave isn't offered on Windows yet.
 
 ## Licence and credits
 
-DuoShine is [Sunshine](https://github.com/LizardByte/Sunshine) by LizardByte and its contributors, with its full history, under the [GNU General Public License, version 3](LICENSE). It also contains [PyroWave](https://github.com/Themaister/pyrowave) by Hans-Kristian Arntzen (MIT) and, as a separate download, [Gamescope](https://github.com/ValveSoftware/gamescope) by Valve and contributors (BSD-2-Clause) with [this change](steamos/gamescope/own-screen.patch).
+DuoShine is [Sunshine](https://github.com/LizardByte/Sunshine) by LizardByte and its contributors, with its full history, under the [GNU General Public License, version 3](LICENSE). It also contains [PyroWave](https://github.com/Themaister/pyrowave) by Hans-Kristian Arntzen (MIT) and, as a separate download, [Gamescope](https://github.com/ValveSoftware/gamescope) by Valve and contributors (BSD-2-Clause) with [this change](steamos/gamescope/own-screen.patch). The libraries that come along in the SteamOS package are Ubuntu's, listed with their licences in `share/libraries`.

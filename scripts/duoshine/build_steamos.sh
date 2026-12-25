@@ -26,6 +26,15 @@ cp LICENSE "$p/share/"; cp third-party/pyrowave/LICENSE "$p/share/LICENSE-pyrowa
 system='/(ld-linux[^/]*|(libc|libm|libmvec|libdl|librt|libpthread|libresolv|libgcc_s|libvulkan|libdrm[a-z_]*|libgbm|libEGL|libGL|libGLX|libGLdispatch|libwayland-[a-z]+)\.so[^/]*)$'
 ldd build-steamos/sunshine | awk '$3 ~ /^\// {print $3}' | grep -vE "$system" | while read -r lib; do cp -L "$lib" "$p/spare/"; done
 cp -L "$out/work/build/libpyrowave-shared.so.1" "$p/spare/"
+# Whose they are, and on what terms.
+mkdir -p "$p/share/libraries"
+for file in "$p"/spare/*; do
+	package=$(dpkg -S "$(basename "$(readlink -f "$(ldconfig -p | awk -v n="$(basename "$file")" '$1 == n {print $NF; exit}')")")" 2>/dev/null | head -1 | cut -d: -f1) || true
+	[[ -n $package && -f /usr/share/doc/$package/copyright ]] || continue
+	cp -L "/usr/share/doc/$package/copyright" "$p/share/libraries/$package.txt"
+	dpkg-query -W -f '${Package} ${Version} (Ubuntu source package ${source:Package})\n' "$package"
+done | sort -u >"$p/share/libraries/LIST.txt"
+
 # Whatever the program itself asks for must be there or be the system's own.
 for name in $(readelf -d "$p/bin/sunshine" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do
 	[[ -e $p/spare/$name ]] || grep -qE "$system" <<<"/$name" || { echo "The package lacks $name"; exit 1; }
