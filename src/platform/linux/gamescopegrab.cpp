@@ -327,6 +327,7 @@ namespace gamescope {
         shared_state->negotiated_width.store(0);
         shared_state->negotiated_height.store(0);
         shared_state->stream_dead.store(false);
+        shared_state->disconnected.store(false);
         pipewire.request_size(asked.first, asked.second);
         pipewire.ensure_stream(mem_type, asked.first, asked.second, framerate, dmabuf_infos.data(), n_dmabuf_infos, display_is_nvidia);
         return false;

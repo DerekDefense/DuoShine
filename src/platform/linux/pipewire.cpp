@@ -60,6 +60,7 @@ namespace pipewire {
     std::atomic<int> color_primaries {0};
     std::atomic<int> transfer_function {0};
     std::atomic<bool> stream_dead {false};
+    std::atomic<bool> disconnected {false};  // duoshine: for good, not only between two sizes
     pw_stream_state previous_state {};
     pw_stream_state current_state {};
     std::string err_msg;
@@ -494,6 +495,7 @@ namespace pipewire {
           [[fallthrough]];
         case PW_STREAM_STATE_UNCONNECTED:
           if (d->shared) {
+            d->shared->disconnected.store(true);
             d->shared->stream_dead.store(true);
             d->frame_cv.notify_all();
           }
@@ -764,6 +766,7 @@ namespace pipewire {
         shared_state = std::make_shared<shared_state_t>();
       } else {
         shared_state->stream_dead.store(false);
+        shared_state->disconnected.store(false);
         shared_state->negotiated_width.store(0);
         shared_state->negotiated_height.store(0);
         shared_state->color_primaries.store(0);
@@ -811,6 +814,11 @@ namespace pipewire {
       }
       pipewire.expect_size(negotiated_w, negotiated_h);
       settled();
+
+      // The pause between a first and a final size is no reason to start over
+      if (negotiated_w > 0 && !shared_state->disconnected.load()) {
+        shared_state->stream_dead.store(false);
+      }
 
       // It may have changed while all this was set up
       if (negotiated_w > 0 && (shared_state->negotiated_width.load() != negotiated_w || shared_state->negotiated_height.load() != negotiated_h)) {

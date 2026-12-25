@@ -8,7 +8,8 @@ For whoever carries on. What it is and how to use it: [README](../README.md). Wh
 | --- | --- |
 | Playing, pairing, game list, HEVC and H.264 | Linux container, software encoder |
 | Size, speed, bitrate and protection changed during a stream, nothing lost | container: 107 to 190 ms with X11, 11 ms on Gaming Mode's own screen, about half a second on a stock Gamescope |
-| Capture of a real Gamescope 3.16.20 with a 4K output: the game gets 1336 × 940, arrives pixel for pixel, sizes are given back afterwards | container. Gamescope ran on a software Vulkan driver, which took a test-only change to it |
+| The package as it is published, started on the newest Arch Linux with a real Gamescope 3.17.4: pairing, playing, a size change in the middle, everything put back | GitHub, on every change (`steamos.yml`) |
+| Capture of a real Gamescope 3.16.20 and 3.17.3 with a 4K output: the game gets 1336 × 940, arrives pixel for pixel, sizes are given back afterwards | container. Gamescope ran on a software Vulkan driver, which took a test-only change to it |
 | HDR10 from the patched Gamescope: format, colours (a pure Rec. 709 red arrived as that, at 111, 12.5 and 3 nits) | container, through PyroWave, with an SDR program as the game |
 | PyroWave: 4:4:4 and 4:2:0, 10 bits, HDR and SDR | container, pictures read from memory |
 | `duoshine screen`: taking over, falling back, undoing | container, with stand-ins for systemd and Gamescope |
