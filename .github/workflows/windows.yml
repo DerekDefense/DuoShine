@@ -1,10 +1,11 @@
 name: Windows
 
-# Builds DuoShine for Windows. Changes nothing that people install. SteamOS comes first; this follows the same source.
+# Builds DuoShine for Windows, and tries installing and removing it. Changes nothing that people install. SteamOS comes first;
+# this follows the same source.
 on:
   push:
     branches: [main]
-    paths: ["src/**", "cmake/**", "CMakeLists.txt", "windows/**", "tools/**", "src_assets/**", ".github/workflows/windows.yml"]
+    paths: ["src/**", "cmake/**", "CMakeLists.txt", "windows/**", "tools/**", "src_assets/**", ".github/workflows/windows.yml", "scripts/duoshine/try_windows.ps1"]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -57,3 +58,20 @@ jobs:
           mkdir -p out && cp build/cpack_artifacts/*.exe out/duoshine-windows-installer.exe && cp windows/duoshine-screen.ps1 out/
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with: { name: duoshine-windows, path: out }
+
+  # On three fresh Windows machines: without Sunshine, and with the official one, from each of its two installers.
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        before: [none, exe, msi]
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with: { name: duoshine-windows, path: duoshine }
+      - shell: pwsh
+        run: scripts/duoshine/try_windows.ps1 -Installer duoshine/duoshine-windows-installer.exe -Before ${{ matrix.before }}
