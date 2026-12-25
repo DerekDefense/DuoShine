@@ -12,12 +12,13 @@ For whoever carries on. What it is and how to use it: [README](../README.md). Wh
 | Capture of a real Gamescope 3.16.20 and 3.17.3 with a 4K output: the game gets 1336 × 940, arrives pixel for pixel, sizes are given back afterwards | container. Gamescope ran on a software Vulkan driver, which took a test-only change to it |
 | HDR10 from the patched Gamescope: format, colours (a pure Rec. 709 red arrived as that, at 111, 12.5 and 3 nits) | container, through PyroWave, with an SDR program as the game |
 | PyroWave: 4:4:4 and 4:2:0, 10 bits, HDR and SDR | container, pictures read from memory |
-| `duoshine screen`: taking over, falling back when Gamescope hangs, breaks or keeps ending, undoing, Desktop Mode, a PC that doesn't log in by itself, DuoShine deleted meanwhile | container: `try_session.sh`, with SteamOS's own session files unchanged under a real systemd. Gamescope, Steam and the login screen are stand-ins |
+| `duoshine screen`: taking over, falling back when Gamescope hangs, breaks or keeps ending, undoing, Desktop Mode, a PC that doesn't log in by itself, DuoShine deleted meanwhile | container, and GitHub on every change with SteamOS's newest files: `try_session.sh`, with SteamOS's own session files unchanged under a real systemd. Gamescope, Steam and the login screen are stand-ins |
 | DuoShine killed in the middle of a game: Steam and games get their sizes back at its next start | container, real Gamescope |
+| A mouse and a click from the device reach the game through the own Gamescope, and a controller appears as a PlayStation 5 one | GitHub, on every change (`steamos.yml`), with real virtual devices |
 | `duoshine-games` | container, on a made-up Steam folder |
 | The Decky panel | builds. Never opened in Steam |
 
-Not seen anywhere yet: a real SteamOS, the encoders of a real card, pictures handed over on the card (DMA-BUF) for VA-API, Vulkan or PyroWave, a game that draws in HDR itself, controllers, Windows.
+Not seen anywhere yet: a real SteamOS, the encoders of a real card, pictures handed over on the card (DMA-BUF) for VA-API, Vulkan or PyroWave, a game that draws in HDR itself, a controller's rumble, lights and motion, Windows.
 
 ## What is where
 
