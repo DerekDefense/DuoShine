@@ -57,6 +57,30 @@ namespace confighttp {
   bool is_browsable_executable(const std::filesystem::directory_entry &entry, const std::filesystem::file_status &status);
 
   /**
+   * @brief List authenticated pairing requests awaiting operator approval.
+   *
+   * @param response HTTP response object to populate.
+   * @param request HTTP request data from the client.
+   */
+  void getPendingPairings(const resp_https_t &response, const req_https_t &request);
+
+  /**
+   * @brief Cancel an explicitly selected pairing request.
+   *
+   * @param response HTTP response object to populate.
+   * @param request HTTP request data from the client.
+   */
+  void cancelPairing(const resp_https_t &response, const req_https_t &request);
+
+  /**
+   * @brief Apply a PIN to an explicitly selected pairing request.
+   *
+   * @param response HTTP response object to populate.
+   * @param request HTTP request data from the client.
+   */
+  void savePin(const resp_https_t &response, const req_https_t &request);
+
+  /**
    * @brief Lists, filters, and sorts the entries of a directory for the browse API.
    * @param dir_path The directory to list.
    * @param type_str Filter type: "directory", "executable", "file", or "any".
