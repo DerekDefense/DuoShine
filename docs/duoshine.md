@@ -50,6 +50,7 @@ Everything DuoShine changes in Sunshine's files is marked `duoshine` in a commen
   (The version before was measured once, in run 51742690485. It isn't any more: the owner wants no trials that set out to end something, and the program that did only that is gone too.) So the pause is what mattered. It is not ruled out: what is left is Gamescope's own change to a new size, which every program that asks for a size causes. A small program that did only that, 1,200 times on GitHub and 1,200 times in the container, didn't end it either. DuoShine's own Gamescope has a lock.
 - **At the end of a game DuoShine could end itself or stand still for ten seconds,** which then ended it too ("Waiting for audio to end...", "Hang detected!"). Sunshine asks PulseAudio's library for things from one thread while another serves the connection, without the lock that library asks for. Seen first under `strace`, which only made it likelier: without it, PulseAudio's own check stopped the program. The connection now has its lock (`lock_t` in `src/platform/linux/audio.cpp`), and nobody waits any more for a sound server that is gone. In a container with PulseAudio, 2 of 4 sessions ended badly before, and none of 24 since, half of them under `strace`. Sunshine's newest version still has it on the day this was written.
 - DuoShine itself ended after a few folds in a row, because one picture of the old size could reach the encoder made for the new one. Leftovers are now always cleared, and the encoder checks. Every trial folds 40 times.
+- **DuoShine doesn't start on a PC without PipeWire:** it ends while looking for a picture, over and over (seen with 1.0.0 on GitHub's bare Ubuntu). SteamOS always has PipeWire, so nothing was changed for it. Two lines that notice an empty `pw_thread_loop_new` in `src/platform/linux/pipewire.cpp` would do.
 - Ubuntu 26.04's Gamescope hangs with its own PipeWire 1.6 as soon as someone captures (fixed by Valve since).
 
 ## Publishing
@@ -60,7 +61,7 @@ Actions, *Release*, *Run workflow*, on `main`, with a new number and a sentence 
 2. writes the version and the package's checksum into `steamos/install.sh` and the version into the README, in a commit with the tag `v1.0.1`,
 3. makes the release from that tag, and moves `main` to it. If `main` is protected or has moved on, it says so: merge the tag into it.
 
-A number is used once. `duoshine update` asks GitHub for the newest release, fetches the installer that lies in the source under its tag, and that accepts only its own package. The installer on `main` is the one of the newest release too, but nothing sends anyone there. DuoLight's TRY-IT.md names the version as well; change it by hand.
+`published.yml` then does what the README tells its reader, with what is really published: installs, updates, uninstalls, and checks the signatures. A number is used once. `duoshine update` asks GitHub for the newest release, fetches the installer that lies in the source under its tag, and that accepts only its own package. The installer on `main` is the one of the newest release too, but nothing sends anyone there. DuoLight's TRY-IT.md names the version as well; change it by hand.
 
 Actions are pinned to commits. To move one on, read what changed and put in the new commit: `git ls-remote https://github.com/actions/checkout refs/tags/v7`.
 

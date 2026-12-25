@@ -21,7 +21,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
+      # SteamOS always has PipeWire, as Gaming Mode is built on it. GitHub's machine doesn't, and DuoShine doesn't start without.
       - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq pipewire libegl1 >/dev/null
           sudo loginctl enable-linger "$USER"; sleep 2
           scripts/duoshine/try_published.sh
         env:
