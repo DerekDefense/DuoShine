@@ -18,7 +18,7 @@ def talk(login: dict, method: str, body: dict | None = None) -> dict:
     loose = ssl.create_default_context()  # this same PC, with its own certificate
     loose.check_hostname, loose.verify_mode = False, ssl.CERT_NONE
     direct = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=loose))
-    return json.loads(direct.open(request, timeout=8).read())
+    return json.loads(direct.open(request, timeout=25).read())
 
 
 def plain(text: str) -> str:
@@ -66,9 +66,9 @@ def main() -> int:
         chosen = asking[int(answer) - 1]
 
     if talk(login, "POST", {"pairing_id": chosen["id"], "pin": word, "name": chosen["name"]}).get("status") is True:
-        print(f"The PIN went to {chosen['name']} at {chosen['address']}. If it is right, that device now says it is paired.")
+        print(f"Paired. {chosen['name']} at {chosen['address']} is let in.")
         return 0
-    print("That didn't work. Press Pair on the device again, and type the new PIN.")
+    print("That didn't pair. Press Pair on the device again, and type the PIN it shows then.")
     return 1
 
 

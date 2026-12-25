@@ -140,6 +140,8 @@ TEST_P(PairingTest, Run) {
   auto input_client_cert = input.session->client.cert;  // Will be moved
   clientpairingsecret(*input.session, tree, input.client_pairing_secret);
   ASSERT_EQ(tree.get<int>("root.paired") == 1, expected.phase_4_success);
+  ASSERT_TRUE(input.session->completion->result.has_value());
+  EXPECT_EQ(*input.session->completion->result, expected.phase_4_success);
 
   if (expected.phase_4_success) {
     ASSERT_TRUE(nvhttp::test_support::authorize_client_certificate(input_client_cert));
