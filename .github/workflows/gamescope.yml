@@ -1,0 +1,58 @@
+name: Gamescope
+
+# Builds DuoShine's own Gamescope for `duoshine screen`, and one that runs without a graphics card, for the trial in steamos.yml.
+on:
+  push:
+    branches: [main]
+    paths: ["steamos/gamescope/**", "scripts/duoshine/build_gamescope.sh", ".github/workflows/gamescope.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: gamescope
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Gamescope with DuoShine's patch, for `duoshine screen`. Built with Arch as it was in July 2025: older than SteamOS 3.10's, and just new enough for Gamescope.
+  own-gamescope:
+    runs-on: ubuntu-24.04
+    container:
+      image: archlinux:latest
+      options: --privileged
+    timeout-minutes: 30
+    steps:
+      - run: |
+          pacman-key --init && pacman-key --populate && pacman -Sy --noconfirm --needed archlinux-keyring git arch-install-scripts >/dev/null
+          printf '%s\n' '[options]' 'Architecture = auto' 'SigLevel = Required DatabaseOptional' '[core]' 'Server = https://archive.archlinux.org/repos/2025/07/25/$repo/os/$arch' \
+            '[extra]' 'Server = https://archive.archlinux.org/repos/2025/07/25/$repo/os/$arch' >/tmp/then.conf
+          mkdir -p /then && pacstrap -C /tmp/then.conf -G -M /then base-devel git meson ninja glslang vulkan-headers vulkan-icd-loader benchmark glm stb hwdata \
+            pipewire wayland wayland-protocols libdrm libcap libinput libavif libdecor libxkbcommon libei luajit seatd pixman lcms2 python cmake xorg-xwayland \
+            libxdamage libxcomposite libxcursor libxrender libxext libxfixes libxxf86vm libxtst libxres libxmu libxi xcb-util-wm xcb-util-errors xcb-util-renderutil >/tmp/then.log 2>&1 || { tail -40 /tmp/then.log; exit 1; }
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: |
+          cp -r . /then/duoshine && cp /etc/resolv.conf /then/etc/ && arch-chroot /then /usr/bin/env HOME=/root LC_ALL=C.UTF-8 /bin/bash -c 'set -e; cd /duoshine && git config --global --add safe.directory "*" && scripts/duoshine/build_gamescope.sh /duoshine/out'
+          mkdir -p out && cp -r /then/duoshine/out/{duoshine-gamescope.tar.gz,duoshine-gamescope.tar.gz.sha256,test} out/
+      - uses: actions/upload-artifact@v6
+        with: { name: duoshine-gamescope, path: out/ }
+
+  offer:
+    needs: own-gamescope
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with: { name: duoshine-gamescope }
+      - run: |
+          gh release view latest -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create latest -R "$GITHUB_REPOSITORY" --prerelease --title "Newest build" --notes "Made from the newest main. Install it with steamos/install.sh, as the README says."
+          gh release view parts -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create parts -R "$GITHUB_REPOSITORY" --prerelease --title "Parts for testing" --notes "Nothing to install. DuoShine's own tests use these."
+          gh release upload latest -R "$GITHUB_REPOSITORY" --clobber duoshine-gamescope.tar.gz duoshine-gamescope.tar.gz.sha256
+          mv test/gamescope gamescope-in-software
+          gh release upload parts -R "$GITHUB_REPOSITORY" --clobber gamescope-in-software
+        env:
+          GH_TOKEN: ${{ github.token }}

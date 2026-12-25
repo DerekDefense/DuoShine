@@ -4,7 +4,7 @@ name: SteamOS
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "docs/**"]
+    paths-ignore: ["**.md", "docs/**", "windows/**", "steamos/gamescope/**", "scripts/duoshine/build_gamescope.sh", ".github/workflows/gamescope.yml", ".github/workflows/windows.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -60,31 +60,8 @@ jobs:
       - uses: actions/upload-artifact@v6
         with: { name: duo-probe, path: duo-probe }
 
-  # Gamescope with DuoShine's patch, for `duoshine screen`. Built with Arch as it was in June 2025, older than SteamOS 3.10's.
-  own-gamescope:
-    runs-on: ubuntu-24.04
-    container:
-      image: archlinux:latest
-      options: --privileged
-    timeout-minutes: 30
-    steps:
-      - run: |
-          pacman-key --init && pacman-key --populate && pacman -Sy --noconfirm --needed archlinux-keyring git arch-install-scripts >/dev/null
-          printf '%s\n' '[options]' 'Architecture = auto' 'SigLevel = Required DatabaseOptional' '[core]' 'Server = https://archive.archlinux.org/repos/2025/06/15/$repo/os/$arch' \
-            '[extra]' 'Server = https://archive.archlinux.org/repos/2025/06/15/$repo/os/$arch' >/tmp/then.conf
-          mkdir -p /then && pacstrap -C /tmp/then.conf -G -M /then base-devel git meson ninja glslang vulkan-headers vulkan-icd-loader benchmark glm stb hwdata \
-            pipewire wayland wayland-protocols libdrm libcap libinput libavif libdecor libxkbcommon libei luajit seatd pixman lcms2 python cmake xorg-xwayland \
-            libxdamage libxcomposite libxcursor libxrender libxext libxfixes libxxf86vm libxtst libxres libxmu libxi xcb-util-wm xcb-util-errors xcb-util-renderutil >/tmp/then.log 2>&1 || { tail -40 /tmp/then.log; exit 1; }
-      - uses: actions/checkout@v7
-        with: { persist-credentials: false }
-      - run: |
-          cp -r . /then/duoshine && cp /etc/resolv.conf /then/etc/ && arch-chroot /then /usr/bin/env HOME=/root LC_ALL=C.UTF-8 /bin/bash -c 'set -e; cd /duoshine && git config --global --add safe.directory "*" && scripts/duoshine/build_gamescope.sh /duoshine/out'
-          mkdir -p out && cp -r /then/duoshine/out/{duoshine-gamescope.tar.gz,duoshine-gamescope.tar.gz.sha256,test} out/
-      - uses: actions/upload-artifact@v6
-        with: { name: duoshine-gamescope, path: out/ }
-
   gamescope:
-    needs: [build, probe, own-gamescope]
+    needs: [build, probe]
     runs-on: ubuntu-24.04
     container:
       image: archlinux:latest
@@ -97,19 +74,20 @@ jobs:
       - uses: actions/download-artifact@v6
       - run: |
           mkdir package && tar -xzf duoshine-steamos/duoshine-steamos.tar.gz -C package
-          chmod +x duo-probe/duo-probe duoshine-gamescope/test/gamescope; export GAMESCOPE=$PWD/duoshine-gamescope/test/gamescope; bash scripts/duoshine/try_gamescope.sh package duo-probe/duo-probe
+          curl -fsSL -o gamescope https://github.com/$GITHUB_REPOSITORY/releases/download/parts/gamescope-in-software || { echo "Run the Gamescope workflow first"; exit 1; }
+          chmod +x duo-probe/duo-probe gamescope; export GAMESCOPE=$PWD/gamescope; bash scripts/duoshine/try_gamescope.sh package duo-probe/duo-probe
 
   offer:
-    needs: [build, own-gamescope]
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    needs: build
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v6
+        with: { name: duoshine-steamos }
       - run: |
           gh release view latest -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
             gh release create latest -R "$GITHUB_REPOSITORY" --prerelease --title "Newest build" --notes "Made from the newest main. Install it with steamos/install.sh, as the README says."
-          gh release upload latest -R "$GITHUB_REPOSITORY" --clobber duoshine-steamos/duoshine-steamos.tar.gz* $(ls duoshine-gamescope/duoshine-gamescope.tar.gz* 2>/dev/null)
+          gh release upload latest -R "$GITHUB_REPOSITORY" --clobber duoshine-steamos.tar.gz duoshine-steamos.tar.gz.sha256
         env:
           GH_TOKEN: ${{ github.token }}

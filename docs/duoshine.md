@@ -31,6 +31,7 @@ Everything DuoShine changes in Sunshine's files is marked `duoshine` in a commen
 ## To know before changing something
 
 - The package is built on Ubuntu 24.04 because its C library is older than SteamOS's. Libraries that SteamOS lacks go along in `spare/` and are linked at every start only if they are still missing. Using ours in place of the system's kept the graphics driver from loading.
+- `gamescope.yml` builds the own Gamescope only when its patch changes, and leaves one that runs without a graphics card in the release "parts" for the trial in `steamos.yml`.
 - `steamos.yml` fetches DuoLight's probe from the branch it was developed on. Change the branch there when that is merged.
 - Gamescope only paints for others when something moves, and changes its size then. The capture allows for that. PipeWire's buffers in memory have to be accepted as `MemFd` too.
 - Ubuntu 26.04's Gamescope hangs with its own PipeWire 1.6 as soon as someone captures (fixed by Valve since).
