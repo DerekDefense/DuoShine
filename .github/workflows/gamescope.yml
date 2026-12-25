@@ -39,8 +39,37 @@ jobs:
       - uses: actions/upload-artifact@v6
         with: { name: duoshine-gamescope, path: out/ }
 
+  probe:
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: DerekDefense/DuoLight
+          ref: claude/epic-dijkstra-1udm7k
+          persist-credentials: false
+      - run: |
+          apt-get update -qq && apt-get install -y -qq libssl-dev libexpat1-dev libopus-dev >/dev/null
+          cd Kit && swift build -c release --static-swift-stdlib --product duo-probe && cp .build/release/duo-probe ..
+      - uses: actions/upload-artifact@v6
+        with: { name: duo-probe, path: duo-probe }
+
+  # With the DuoShine that is on offer now. Its twin for a PC without a graphics card stands in for it.
+  trial:
+    needs: [own-gamescope, probe]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v6
+      - run: |
+          curl -fsSL -O https://github.com/$GITHUB_REPOSITORY/releases/download/latest/duoshine-steamos.tar.gz
+          bash scripts/duoshine/try_in_docker.sh duoshine-steamos.tar.gz duo-probe/duo-probe duoshine-gamescope/test/gamescope
+
   offer:
-    needs: own-gamescope
+    needs: [own-gamescope, trial]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

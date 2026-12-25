@@ -77,7 +77,7 @@ index 16e6536..9e9e606 100644
  
          virtual const char *GetName() const override
 diff --git a/src/pipewire.cpp b/src/pipewire.cpp
-index f14f958..c71cc61 100644
+index f14f958..7c83db4 100644
 --- a/src/pipewire.cpp
 +++ b/src/pipewire.cpp
 @@ -13,9 +13,16 @@
@@ -97,7 +97,20 @@ index f14f958..c71cc61 100644
  static LogScope pwr_log("pipewire");
  
  static struct pipewire_state pipewire_state = { .stream_node_id = SPA_ID_INVALID };
-@@ -112,6 +119,13 @@ static void build_format_params(struct spa_pod_builder *builder, spa_video_forma
+@@ -64,8 +71,12 @@ static void destroy_buffer(struct pipewire_buffer *buffer) {
+ 	delete buffer;
+ }
+ 
++// steamcompmgr fetches, holds and gives up buffers while the PipeWire thread takes them away, so the two must not overlap. (DuoShine)
++static std::mutex s_BufferMutex;
++
+ void pipewire_destroy_buffer(struct pipewire_buffer *buffer)
+ {
++	std::scoped_lock lock{ s_BufferMutex };
+ 	destroy_buffer(buffer);
+ }
+ 
+@@ -112,6 +123,13 @@ static void build_format_params(struct spa_pod_builder *builder, spa_video_forma
  		SPA_FORMAT_VIDEO_requested_size, SPA_POD_CHOICE_RANGE_Rectangle( &min_requested_size, &min_requested_size, &max_requested_size ),
  		SPA_FORMAT_VIDEO_gamescope_focus_appid, SPA_POD_CHOICE_RANGE_Long( 0ll, INT64_MIN, INT64_MAX ),
  		0);
@@ -111,7 +124,7 @@ index f14f958..c71cc61 100644
  	if (format == SPA_VIDEO_FORMAT_NV12) {
  		spa_pod_builder_add(builder,
  			SPA_FORMAT_VIDEO_colorMatrix, SPA_POD_CHOICE_ENUM_Id(3,
-@@ -141,6 +155,13 @@ static void build_format_params(struct spa_pod_builder *builder, spa_video_forma
+@@ -141,6 +159,13 @@ static void build_format_params(struct spa_pod_builder *builder, spa_video_forma
  		SPA_FORMAT_VIDEO_requested_size, SPA_POD_CHOICE_RANGE_Rectangle( &min_requested_size, &min_requested_size, &max_requested_size ),
  		SPA_FORMAT_VIDEO_gamescope_focus_appid, SPA_POD_CHOICE_RANGE_Long( 0ll, INT64_MIN, INT64_MAX ),
  		0);
@@ -125,7 +138,7 @@ index f14f958..c71cc61 100644
  	if (format == SPA_VIDEO_FORMAT_NV12) {
  		spa_pod_builder_add(builder,
  			SPA_FORMAT_VIDEO_colorMatrix, SPA_POD_CHOICE_ENUM_Id(3,
-@@ -165,13 +186,20 @@ static std::vector<const struct spa_pod *> build_format_params(struct spa_pod_bu
+@@ -165,6 +190,9 @@ static std::vector<const struct spa_pod *> build_format_params(struct spa_pod_bu
  	std::vector<const struct spa_pod *> params;
  
  	build_format_params(builder, SPA_VIDEO_FORMAT_BGRx, params);
@@ -135,18 +148,15 @@ index f14f958..c71cc61 100644
  	build_format_params(builder, SPA_VIDEO_FORMAT_NV12, params);
  
  	return params;
- }
+@@ -172,6 +200,7 @@ static std::vector<const struct spa_pod *> build_format_params(struct spa_pod_bu
  
-+// steamcompmgr fetches buffers while the PipeWire thread takes them away, so the two must not overlap. (DuoShine)
-+static std::mutex s_BufferMutex;
-+
  static void request_buffer(struct pipewire_state *state)
  {
 +	std::scoped_lock lock{ s_BufferMutex };
  	struct pw_buffer *pw_buffer = pw_stream_dequeue_buffer(state->stream);
  	if (!pw_buffer) {
  		pwr_log.errorf("warning: out of buffers");
-@@ -179,6 +207,8 @@ static void request_buffer(struct pipewire_state *state)
+@@ -179,6 +208,8 @@ static void request_buffer(struct pipewire_state *state)
  	}
  
  	struct pipewire_buffer *buffer = (struct pipewire_buffer *) pw_buffer->user_data;
@@ -155,7 +165,7 @@ index f14f958..c71cc61 100644
  	buffer->copying = true;
  
  	// Past this exchange, the PipeWire thread shares the buffer with the
-@@ -288,7 +318,7 @@ static void dispatch_nudge(struct pipewire_state *state, int fd)
+@@ -288,7 +319,7 @@ static void dispatch_nudge(struct pipewire_state *state, int fd)
  	if (s_nCaptureWidth != state->video_info.size.width || s_nCaptureHeight != state->video_info.size.height) {
  		pwr_log.debugf("renegotiating stream params (size: %dx%d)", s_nCaptureWidth, s_nCaptureHeight);
  
@@ -164,7 +174,7 @@ index f14f958..c71cc61 100644
  		struct spa_pod_builder builder = SPA_POD_BUILDER_INIT(buf, sizeof(buf));
  		std::vector<const struct spa_pod *> format_params = build_format_params(&builder);
  		int ret = pw_stream_update_params(state->stream, format_params.data(), format_params.size());
-@@ -450,6 +480,7 @@ uint32_t spa_format_to_drm(uint32_t spa_format)
+@@ -450,6 +481,7 @@ uint32_t spa_format_to_drm(uint32_t spa_format)
  	switch (spa_format)
  	{
  		case SPA_VIDEO_FORMAT_NV12: return DRM_FORMAT_NV12;
@@ -172,7 +182,7 @@ index f14f958..c71cc61 100644
  		default:
  		case SPA_VIDEO_FORMAT_BGR: return DRM_FORMAT_XRGB8888;
  	}
-@@ -593,7 +624,11 @@ error:
+@@ -593,7 +625,11 @@ error:
  
  static void stream_handle_remove_buffer(void *data, struct pw_buffer *pw_buffer)
  {
@@ -184,7 +194,7 @@ index f14f958..c71cc61 100644
  
  	buffer->buffer = nullptr;
  
-@@ -715,7 +750,7 @@ bool init_pipewire(void)
+@@ -715,7 +751,7 @@ bool init_pipewire(void)
  	s_nOutputHeight = g_nOutputHeight;
  	calculate_capture_size();
  

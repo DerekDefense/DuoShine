@@ -69,13 +69,8 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/download-artifact@v6
       - run: |
-          mkdir package && tar -xzf duoshine-steamos/duoshine-steamos.tar.gz -C package
           curl -fsSL -o gamescope https://github.com/$GITHUB_REPOSITORY/releases/download/parts/gamescope-in-software || { echo "Run the Gamescope workflow first"; exit 1; }
-          chmod +x duo-probe/duo-probe gamescope; sudo modprobe uinput; ls -l /dev/uinput
-          # The machine's own devices and network, so that a mouse made in there is announced in there too
-          docker run --rm --privileged --network host -v /dev:/dev -v /run/udev:/run/udev:ro -v "$PWD:/w" -w /w archlinux:latest bash -c '
-            pacman -Syu --noconfirm --needed git gamescope pipewire pipewire-pulse wireplumber dbus vulkan-swrast mesa mesa-utils seatd xorg-xwininfo xorg-xev xorg-xwayland python ffmpeg curl opus expat openssl inetutils which procps-ng >/dev/null
-            GAMESCOPE=$PWD/gamescope bash scripts/duoshine/try_gamescope.sh package duo-probe/duo-probe'
+          bash scripts/duoshine/try_in_docker.sh duoshine-steamos/duoshine-steamos.tar.gz duo-probe/duo-probe gamescope
 
   # `duoshine screen` with SteamOS's own session, whose newest files are public. If Valve changes it, this is where it shows.
   session:
@@ -89,8 +84,9 @@ jobs:
           docker run --rm --privileged -v "$PWD:/w:ro" -v "$RUNNER_TEMP/valve:/valve:ro" ubuntu:24.04 bash -c '
             apt-get update -qq && apt-get install -y -qq systemd dbus dbus-user-session python3 curl gawk procps >/dev/null 2>&1; /w/scripts/duoshine/try_session.sh /valve'
 
+  # `latest` is what the owner installs, so only what passed both trials gets there.
   offer:
-    needs: build
+    needs: [build, gamescope, session]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

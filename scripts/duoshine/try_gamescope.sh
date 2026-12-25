@@ -13,7 +13,9 @@ echo "== Gamescope: $(gamescope --version 2>&1 | grep -o 'version.*' | head -1),
 # What gamescope-on-own-screen sets, and a seat without a login screen
 SEATD_VTBOUND=0 seatd >/tmp/seatd.log 2>&1 & sleep 1
 export DUOSHINE_INPUT=1 WLR_LIBINPUT_NO_DEVICES=1 LIBSEAT_BACKEND=seatd
-"${GAMESCOPE:-gamescope}" --backend headless -W 3840 -H 2160 -w 1920 -h 1080 -r 60 --xwayland-count 2 -- bash -c 'env | grep -E "DISPLAY" >/tmp/gs-env; exec sleep 3000' >/tmp/gamescope.log 2>&1 &
+"${GAMESCOPE:-gamescope}" --backend headless -W 3840 -H 2160 -w 1920 -h 1080 -r 60 --xwayland-count 2 -- bash -c 'env | grep -E "DISPLAY" >/tmp/gs-env; exec sleep 3000' >/tmp/gamescope.log 2>&1 & gamescope=$!
+fine=1
+alive() { kill -0 $gamescope 2>/dev/null || { [[ -z $fine ]] || echo "!! GAMESCOPE HAS ENDED ($1): $(grep -a Assert /tmp/gamescope.log | tail -1)"; fine=; }; }
 sleep 5; cat /tmp/gs-env; pgrep -a gamescope | head -2
 # A stand-in game on the display that games get, with marks at its edges to see whether anything is cut off.
 DISPLAY=:1 SDL_VIDEODRIVER=x11 SDL_RENDER_DRIVER=software SDL_AUDIODRIVER=dummy ffplay -loglevel error -fs -an -f lavfi -i testsrc2=size=1336x940:rate=60 >/tmp/game.log 2>&1 &
@@ -37,10 +39,9 @@ echo "== playing at the inner screen's size, then at the outer's without startin
 (sleep 5; games >/tmp/during) &
 timeout 60 "$probe" play 127.0.0.1 game=Desktop codec=hevc speed=30 screen=1336x940 megabits=20 seconds=5 change=sharpness:75 save=/tmp/last.hevc
 echo "== the screens games saw while playing"; cat /tmp/during
-sleep 2; echo "== and afterwards"; games
+sleep 2; echo "== and afterwards"; games; alive "after playing"
 ffmpeg -v error -y -sseof -0.2 -i /tmp/last.hevc -update 1 -q:v 4 /tmp/last.jpg 2>&1 | head -3; ffmpeg -v error -y -i /tmp/last.hevc -frames:v 1 -q:v 4 /tmp/first.jpg
 for f in first last; do [[ -f /tmp/$f.jpg ]] && base64 -w 400 /tmp/$f.jpg | sed "s/^/PICTURE gamescope-$f /"; done
-fine=1
 if [[ -e /dev/uinput ]]; then
 	echo "== mouse and controller"; pkill ffplay; sleep 1
 	DISPLAY=:1 stdbuf -oL xev -geometry 1336x940 >/tmp/xev.log 2>&1 & sleep 2; : >/tmp/xev.log
@@ -51,9 +52,18 @@ if [[ -e /dev/uinput ]]; then
 	grep -qiE "Sunshine.*(pad|controller|dualsense|xbox)" /tmp/devices || { echo "no controller"; fine=; }
 	grep -iE "seat|libinput|device" /tmp/gamescope.log | tail -20 | cut -c1-200
 fi
+alive "after mouse and controller"
+if command -v gcc >/dev/null; then
+	echo "== opening, closing and changing the size, 150 times, letting go gently and not"
+	gcc -O1 -w scripts/duoshine/gamescope_stress.c -o /tmp/stress $(pkg-config --cflags --libs libpipewire-0.3)
+	node=$(pw-dump | python3 -c 'import json, sys; [print(n["info"]["props"]["object.serial"]) for n in json.load(sys.stdin) if (n.get("info") or {}).get("props", {}).get("node.name") == "gamescope"]')
+	DISPLAY=:1 SDL_VIDEODRIVER=x11 SDL_RENDER_DRIVER=software SDL_AUDIODRIVER=dummy ffplay -loglevel error -fs -an -f lavfi -i testsrc2=size=1336x940:rate=60 >/dev/null 2>&1 & sleep 2
+	for pause in 60 0; do timeout 240 /tmp/stress "$node" 75 $pause || fine=; done
+	alive "after 150 captures"
+fi
 echo "== DuoShine's log"; grep -aE 'gamescope|DuoShine|Error|Fatal|PyroWave|negotiat|pipewire' /tmp/sunshine.log | cut -c1-240 | tail -60
 echo "== Gamescope's log"; tail -25 /tmp/gamescope.log | cut -c1-200
 
-kill %1 2>/dev/null
-# Only this counts as passed: a picture of the asked size that came out of Gamescope.
+alive "at the end"; kill $gamescope 2>/dev/null
+# Only this counts as passed: Gamescope still there, and a picture of the asked size that came out of Gamescope.
 [[ -n $fine && $(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 /tmp/last.hevc 2>/dev/null | tail -1) == [0-9]*,[0-9]* ]]
