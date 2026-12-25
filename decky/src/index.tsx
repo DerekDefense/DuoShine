@@ -32,7 +32,7 @@ const Keypad: FC<{ done: (pin: string) => Promise<void> }> = ({ done }) => {
     <DialogButton key={label} disabled={busy} onClick={press} style={{ minWidth: 0, width: "31%", padding: "8px 0", margin: "1%" }}>{label}</DialogButton>
   );
   return (
-    <div>
+    <div style={{ padding: "0 16px" }}>
       <div style={{ fontSize: 30, fontWeight: 700, letterSpacing: 14, textAlign: "center", padding: "4px 0 10px 14px" }}>{pin.padEnd(4, "·")}</div>
       <Focusable style={{ display: "flex", flexWrap: "wrap" }} flow-children="grid">
         {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => key(d, () => add(d)))}

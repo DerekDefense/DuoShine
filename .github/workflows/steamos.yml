@@ -78,7 +78,7 @@ jobs:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - run: |
-          cp -r . /then/duoshine && cp /etc/resolv.conf /then/etc/ && arch-chroot /then /bin/bash -c 'cd /duoshine && git config --global --add safe.directory "*" && scripts/duoshine/build_gamescope.sh /duoshine/out'
+          cp -r . /then/duoshine && cp /etc/resolv.conf /then/etc/ && arch-chroot /then /usr/bin/env HOME=/root LC_ALL=C.UTF-8 /bin/bash -c 'set -e; cd /duoshine && git config --global --add safe.directory "*" && scripts/duoshine/build_gamescope.sh /duoshine/out'
           mkdir -p out && cp -r /then/duoshine/out/{duoshine-gamescope.tar.gz,duoshine-gamescope.tar.gz.sha256,test} out/
       - uses: actions/upload-artifact@v6
         with: { name: duoshine-gamescope, path: out/ }

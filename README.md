@@ -43,6 +43,10 @@ If the terminal doesn't know `duoshine`, use `~/.local/bin/duoshine`.
 
 With [Decky Loader](https://decky.xyz) installed, turn on Developer Mode in Decky's settings, then *Developer, Install Plugin from ZIP File*, and choose `~/.local/share/duoshine/share/DuoShine-decky.zip`. The panel only presses the buttons above for you. If Decky breaks after a SteamOS update, streaming carries on.
 
+![The panel while playing, and while pairing](docs/images/duoshine-panel.jpg)
+
+*Drawn in a browser with stand-ins for Steam's own buttons. It hasn't been seen inside Steam yet.*
+
 ### HDR, and a screen of its own
 
 SteamOS gives Gaming Mode's picture to other programs in ordinary colour only, however good the TV is. So DuoShine brings its own copy of Gamescope, the program behind Gaming Mode, with a change that offers HDR:
