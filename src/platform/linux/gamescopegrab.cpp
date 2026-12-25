@@ -67,7 +67,8 @@ namespace gamescope {
           }
           auto name = spa_dict_lookup(props, PW_KEY_NODE_NAME);
           auto kind = spa_dict_lookup(props, PW_KEY_MEDIA_CLASS);
-          if (name && kind && !strcmp(name, "gamescope") && !strcmp(kind, "Video/Source")) {
+          // The name is that of Gamescope's own file, which some systems wrap in another.
+          if (name && kind && strstr(name, "gamescope") && !strcmp(kind, "Video/Source")) {
             auto &found = static_cast<search_t *>(data)->found;
             found.id = id;
             if (auto serial = spa_dict_lookup(props, PW_KEY_OBJECT_SERIAL)) {
