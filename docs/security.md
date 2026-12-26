@@ -35,11 +35,36 @@ From version 1.1.0, there is one connection to the internet:
 | With whom | Purpose | When |
 | --- | --- | --- |
 | `api.github.com` | the list of DuoShine's versions | once a day, unless you turn it off, and when you check for updates |
-| GitHub, where the files of a release are | the new version | only after you said yes |
+| GitHub, where the files of a release are | the signature of a newer version | when there is one |
+| the same | the new version | only after you said yes |
 
 Only encrypted connections to GitHub's own addresses are possible for this. If DuoShine is sent on to any other, it stops. GitHub sees your network's address and that DuoShine asks, as with a browser. Nothing about the PC, your devices or your games is sent.
 
-DuoShine trusts whatever is published in this repository: an update has no signature of its own yet that would protect it if someone else got control of the repository.
+## Who signs
+
+GitHub builds every release from the public source, and proves that with a signature of its own. The release then stays hidden until its maker has signed it too, on their own computer, with a key that has never been on GitHub. From version 1.2.0, DuoShine has the public half of that key built in, and neither offers nor installs a version without this signature. It says so instead.
+
+Someone who got into the GitHub account could still publish a file there. DuoShine wouldn't install it, but a person could, by hand. So check a release that you download yourself. Version 1.1.0 doesn't check the maker's signature yet. It relies on the encrypted connection to GitHub and the checksum there.
+
+The same key signs [DuoLight](https://github.com/DerekDefense/DuoLight) and [DuoLoader](https://github.com/DerekDefense/DuoLoader).
+
+## Verifying a release
+
+This applies from version 1.2.0. Download the file you want, `checksums.txt` and `checksums.txt.sig` from the release into one folder. In a terminal, in that folder:
+
+```bash
+echo 'DerekDefense KEY' >allowed
+ssh-keygen -Y verify -f allowed -I DerekDefense -n duo-release -s checksums.txt.sig <checksums.txt
+sha256sum -c --ignore-missing checksums.txt
+```
+
+The first answer has to be *Good "duo-release" signature for DerekDefense*, the second the file's name and *OK*. On Windows, the first two commands work in the Command Prompt if you leave out the quotation marks. Then compare what `certutil -hashfile duoshine-windows-installer.exe SHA256` says with `checksums.txt`.
+
+[GitHub's CLI](https://cli.github.com) also confirms that a file was built by GitHub from this source:
+
+```bash
+gh attestation verify duoshine-steamos.tar.gz --repo DerekDefense/DuoShine
+```
 
 ## What it stores
 
@@ -51,17 +76,12 @@ DuoShine trusts whatever is published in this repository: an update has no signa
 
 - Everything lives in the home folder and needs no administrator rights. The one exception is optional: `duoshine extras dualsense` adds a single udev rule and explains it first. `duoshine uninstall` offers to remove it.
 - The installer names one exact version and its checksum, and refuses any other file. If the new version doesn't start, the one before it is put back.
-- Nothing is installed without your yes. A new version is fetched from its own release, with the installer that carries its checksum.
-- Releases are built by GitHub Actions from the tagged source and signed there. To verify a download with [GitHub's CLI](https://cli.github.com):
-
-  ```bash
-  gh attestation verify duoshine-steamos.tar.gz --repo DerekDefense/DuoShine
-  ```
+- Nothing is installed without your yes. A new version is fetched from its own release, with the installer that carries its checksum. The installer has to be on the list that [DuoShine's maker signed](#who-signs).
 
 ## Installation on Windows
 
-- The installer isn't signed. DuoShine runs as a service with administrator rights, as Sunshine does.
-- To update, DuoShine downloads the installer into its own folder, which only administrators can change, compares its size and checksum with what GitHub states, and starts it. Because the service has the rights already, Windows doesn't ask again.
+- Windows doesn't know who made the installer, because that takes a certificate that is paid for, and warns about it. You can [verify it](#verifying-a-release) yourself. DuoShine runs as a service with administrator rights, as Sunshine does.
+- To update, DuoShine downloads the installer into its own folder, which only administrators can change, compares it with the checksum that [DuoShine's maker signed](#who-signs), and starts it. Because the service has the rights already, Windows doesn't ask again.
 
 ## Fixed issues
 
@@ -73,6 +93,7 @@ DuoShine trusts whatever is published in this repository: an update has no signa
 | The password of the settings page was stored in a file readable by the user's account | 1.0.1 |
 | `duoshine check` and `duoshine log` could contain names and addresses | 1.0.1 |
 | `duoshine screen on` and `off` closed a running game without asking when used in a terminal | 1.0.1 |
+| An update was accepted from whoever could publish in this repository | 1.2.0 |
 
 ## Known limits
 

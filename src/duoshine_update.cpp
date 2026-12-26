@@ -28,6 +28,7 @@
 #include <openssl/evp.h>
 
 // local includes
+#include "duoshine_signature.h"
 #include "duoshine_update.h"
 #include "logging.h"
 #include "rtsp.h"
@@ -103,8 +104,6 @@ namespace duoshine::update {
         if (asset.at("name") == name) {
           one.file = asset.at("browser_download_url");
           one.size = asset.at("size");
-          auto digest = asset.contains("digest") && asset.at("digest").is_string() ? asset.at("digest").get<std::string>() : "";
-          one.sha256 = digest.starts_with("sha256:") ? digest.substr(7) : "";
         }
       }
       if (name.empty() || !one.file.empty()) {
@@ -271,6 +270,15 @@ namespace duoshine::update {
     std::string problem;
     try {
       best = newest(outside.list(), outside.have, with_prereleases, outside.name);
+      if (best) {
+        auto sums = outside.file(best->version, "checksums.txt");
+        auto proof = outside.file(best->version, "checksums.txt.sig");
+        auto files = sums && proof ? signature::read(*sums, *proof, outside.keys(), best->version) : std::nullopt;
+        if (!files || (!outside.name.empty() && !files->contains(outside.name))) {
+          throw std::runtime_error {"DuoShine " + best->version + " is on GitHub, but isn't signed by DuoShine's maker, so it isn't offered. Don't install it by hand either."};
+        }
+        best->sha256 = outside.name.empty() ? "" : files->at(outside.name);
+      }
     } catch (const json::exception &) {
       problem = "GitHub's answer couldn't be read.";
     } catch (const std::exception &e) {
@@ -360,6 +368,10 @@ namespace duoshine::update {
       return running;
     }
 
+    struct not_there: std::runtime_error {
+      using std::runtime_error::runtime_error;
+    };
+
     /// Gets something from GitHub, encrypted all the way. Where GitHub sends one on to has to be GitHub's too.
     void fetch(const std::string &url, const std::function<bool(const char *, std::size_t)> &take, const std::function<void(int)> &progress = {}) {
       util::safe_ptr<CURL, curl_easy_cleanup> curl {curl_easy_init()};
@@ -415,6 +427,9 @@ namespace duoshine::update {
       if (status == 403 || status == 429) {
         throw std::runtime_error {"GitHub asks to wait. It allows 60 questions an hour from one network."};
       }
+      if (status == 404) {
+        throw not_there {"GitHub doesn't have that file."};
+      }
       if (status != 200) {
         throw std::runtime_error {"GitHub answered with " + std::to_string(status) + '.'};
       }
@@ -429,11 +444,29 @@ namespace duoshine::update {
       return answer;
     }
 
+    std::optional<std::string> small_file(const std::string &version, const std::string &name) {
+      std::string answer;
+      try {
+        fetch("https://github.com/"s + REPOSITORY + "/releases/download/v" + version + '/' + name, [&answer](const char *data, std::size_t size) {
+          answer.append(data, size);
+          return answer.size() < 100'000;
+        });
+      } catch (const not_there &) {
+        return std::nullopt;
+      }
+      return answer;
+    }
+
+    std::string keys_here() {
+      std::ifstream file {SUNSHINE_ASSETS_DIR "/release-key.pub"};
+      return {std::istreambuf_iterator<char> {file}, {}};
+    }
+
 #ifdef _WIN32
-    /// Fetches a release's file, and keeps it only if it is, to the last bit, the one that GitHub describes.
+    /// Fetches a release's file, and keeps it only if it is, to the last bit, the one that was signed.
     void fetch_file(const release_t &release, const fs::path &to, const std::function<void(int)> &progress) {
       if (release.sha256.size() != 64) {
-        throw std::runtime_error {"GitHub gives no checksum for this version, so it can't be checked. Nothing was changed."};
+        throw std::runtime_error {"This version can't be checked. Nothing was changed."};
       }
       fs::create_directories(to.parent_path());
       util::safe_ptr<EVP_MD_CTX, EVP_MD_CTX_free> sum {EVP_MD_CTX_new()};
@@ -681,6 +714,8 @@ namespace duoshine::update {
           return rtsp_stream::session_count() > 0;
         },
         list,
+        small_file,
+        keys_here,
         tell_here,
         install_here,
         failed_here,

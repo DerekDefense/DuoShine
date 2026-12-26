@@ -110,23 +110,34 @@ if ($Before -eq 'duoshine') {
     Say '== DuoShine updates itself'
     function Update([string]$wish) { (Ask '/api/duoshine/update' $(if ($wish) { '-u', "${name}:$password", '-H', 'Content-Type: application/json', '--data-binary', $wish } else { '-u', "${name}:$password" })) | ConvertFrom-Json }
     Check 'it looks once a day unless told otherwise, and prereleases do not count' { $s = Update; $s.automatic -and -not $s.prereleases }
-    $null = Update '{"check": true}'
-    foreach ($i in 1..60) { $state = Update; if (-not $state.checking) { break }; Start-Sleep 1 }
-    Say "      $($state | ConvertTo-Json -Compress -Depth 4)"
-    if ("$($state.trouble)" -match 'asks to wait') { Say '-- GitHub asks this machine to wait, so the rest is not tried' }
-    elseif ($state.version -match '^\d+\.\d+\.\d+$' -and $state.version -ne '0.0.0') { Check 'a released version finds nothing newer' { -not $state.available -and -not $state.trouble } }
-    else {
-        $published = (curl.exe -fsS -o NUL -w '%{redirect_url}' https://github.com/DerekDefense/DuoShine/releases/latest) -replace '.*/v'
-        Check "it finds the newest release, $published" { $published -and $state.available.version -eq $published }
+    function Look { $null = Update '{"check": true}'; foreach ($i in 1..60) { $state = Update; if (-not $state.checking) { break }; Start-Sleep 1 }; Say "      $($state | ConvertTo-Json -Compress -Depth 4)"; $state }
+    # What is published is offered under a number of its own by a pretend GitHub on this PC, so that it can be seen to arrive.
+    $next = '99.0.0'; $web = "$env:RUNNER_TEMP\github"; $file = "$env:RUNNER_TEMP\published\duoshine-windows-installer.exe"; $null = New-Item -ItemType Directory -Force (Split-Path $file)
+    $published = (curl.exe -fsS -o NUL -w '%{redirect_url}' https://github.com/DerekDefense/DuoShine/releases/latest) -replace '.*/v'
+    curl.exe -fsSL -o $file "https://github.com/DerekDefense/DuoShine/releases/download/v$published/duoshine-windows-installer.exe"
+    $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"; $hostsBefore = [IO.File]::ReadAllText($hosts); $path = $env:Path
+    $env:Path = "$env:ProgramFiles\Git\usr\bin;$env:Path"
+    $server = Start-Process python -ArgumentList "`"$PSScriptRoot\pretend_github.py`" `"$web`" $next `"$file`"" -PassThru -NoNewWindow -RedirectStandardError "$env:RUNNER_TEMP\github.log"
+    try {
+        foreach ($i in 1..60) { if (Test-Path "$web\ready") { break }; Start-Sleep -Milliseconds 500 }
+        Copy-Item "$web\web.pem" "$web\web.cer"; $null = Import-Certificate "$web\web.cer" -CertStoreLocation Cert:\LocalMachine\Root
+        [IO.File]::AppendAllText($hosts, "`r`n127.0.0.1 api.github.com github.com release-assets.githubusercontent.com`r`n"); Clear-DnsClientCache
+        Say "      the pretend GitHub: $(curl.exe -sS -o NUL -w '%{http_code}' https://api.github.com/repos/DerekDefense/DuoShine/releases 2>&1)"
+        $state = Look
+        Check "a new version without its maker's signature is not offered" { -not $state.available -and $state.trouble -match "$next is on GitHub, but isn't signed" }
+        Check 'nor installed' { (Update "{`"install`": `"$next`"}").refused }
+        Copy-Item "$web\key.pub" "$at\assets\release-key.pub" -Force
+        $state = Look
+        Check 'with it, it is' { $state.available.version -eq $next -and -not $state.trouble }
         Check 'a version that is not on offer is not installed' { (Update '{"install": "9.9.9"}').refused }
-        $null = Update "{`"install`": `"$published`"}"; $began = Get-Date
+        $null = Update "{`"install`": `"$next`"}"; $began = Get-Date
         while (((Get-Date) - $began).TotalSeconds -lt 240 -and (Settings).version -ne $published) { Start-Sleep 2 }
         Say "      after $([int]((Get-Date) - $began).TotalSeconds) s: $((Settings).version)"
-        Check "after a yes it is $published" { (Settings).version -eq $published }
-        Start-Sleep 5; Runs "DuoShine $published"; Kept "DuoShine $published"
-        Check 'the list of installed apps still has one entry' { @(Entries | Where-Object DisplayName -notmatch 'ViGEm').Count -eq 1 }
-        if ((Settings).version -ne $published) { Get-Content "$at\config\sunshine.log" -Tail 40 | ForEach-Object { Write-Host "      $_" } }
-    }
+        Check "after a yes it is there, as the $published that it really is" { (Settings).version -eq $published }
+    } finally { [IO.File]::WriteAllText($hosts, $hostsBefore); Clear-DnsClientCache; $env:Path = $path; Stop-Process $server -ErrorAction SilentlyContinue }
+    Start-Sleep 5; Runs "DuoShine $published"; Kept "DuoShine $published"
+    Check 'the list of installed apps still has one entry' { @(Entries | Where-Object DisplayName -notmatch 'ViGEm').Count -eq 1 }
+    if ((Settings).version -ne $published) { Get-Content "$at\config\sunshine.log" -Tail 40 | ForEach-Object { Write-Host "      $_" }; Get-Content "$env:RUNNER_TEMP\github.log" -Tail 10 }
 }
 
 Say '== DuoShine uninstalled'

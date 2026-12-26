@@ -1,13 +1,18 @@
 /**
  * @file tests/unit/test_duoshine_update.cpp
- * @brief Test src/duoshine_update.*
+ * @brief Test src/duoshine_update.* and src/duoshine_signature.*
  */
 #include "../tests_common.h"
+#include "duoshine_signed_lists.h"
 
 #include <fstream>
+#include <src/duoshine_signature.h>
 #include <src/duoshine_update.h>
 
 using namespace duoshine::update;
+using signed_lists::KEY;
+using signed_lists::LISTS;
+using signed_lists::OTHER_KEY;
 using nlohmann::json;
 
 namespace {
@@ -29,6 +34,8 @@ namespace {
     bool streaming = false;
     json list = json::array({published("1.1.0"), published("1.0.2")});
     std::string no_answer;
+    std::string unsigned_version;
+    std::string keys = KEY;
     std::string failed;
     int looks = 0;
     std::vector<std::string> told;
@@ -59,6 +66,15 @@ namespace {
             throw std::runtime_error {no_answer};
           }
           return list.dump();
+        },
+        [this](const std::string &version, const std::string &name) -> std::optional<std::string> {
+          if (version != unsigned_version && name == "checksums.txt") {
+            return LISTS.at(version).first;
+          }
+          return version == unsigned_version ? std::nullopt : std::optional {LISTS.at(version).second};
+        },
+        [this] {
+          return keys;
         },
         [this](const release_t &release) {
           told.push_back(release.version);
@@ -93,6 +109,26 @@ TEST(DuoShineVersionTest, VisitsOnlyGitHub) {
   EXPECT_FALSE(may_visit("https://github.com:444/"));
 }
 
+TEST(DuoShineSignatureTest, TakesOnlyWhatItsMakerSigned) {
+  using duoshine::signature::read;
+  const auto &[list, proof] = LISTS.at("1.2.0");
+  auto files = read(list, proof, KEY, "1.2.0");
+  ASSERT_TRUE(files);
+  EXPECT_EQ(files->at(FILE_NAME), std::string(64, 'a'));
+  EXPECT_EQ(files->size(), 2);
+  EXPECT_TRUE(read(list, proof, "# two of them, while one follows the other\n" + OTHER_KEY + KEY, "1.2.0"));
+
+  EXPECT_FALSE(read(list, proof, OTHER_KEY, "1.2.0"));
+  EXPECT_FALSE(read(list, proof, "", "1.2.0"));
+  EXPECT_FALSE(read(list, proof, KEY, "1.3.0"));
+  EXPECT_FALSE(read(list + "\n", proof, KEY, "1.2.0"));
+  EXPECT_FALSE(read(list, LISTS.at("1.3.0").second, KEY, "1.2.0"));
+  EXPECT_FALSE(read(list, "", KEY, "1.2.0"));
+  EXPECT_FALSE(read(list, proof.substr(0, proof.size() / 2), KEY, "1.2.0"));
+  EXPECT_FALSE(read(LISTS.at("for something else").first, LISTS.at("for something else").second, KEY, "1.2.0"));
+  EXPECT_FALSE(read(LISTS.at("of another app").first, LISTS.at("of another app").second, KEY, "1.2.0"));
+}
+
 TEST(DuoShineVersionTest, KeepsWhatChangedAndLeavesOutHowToInstall) {
   EXPECT_EQ(published("1.1.0")["body"].get<std::string>().find("Konsole") != std::string::npos, true);
   EXPECT_EQ(summary(published("1.1.0")["body"]), "What 1.1.0 brings.\n\n- One thing");
@@ -107,7 +143,6 @@ TEST(DuoShineVersionTest, ChoosesTheNewestThatCounts) {
   EXPECT_EQ(newest(list.dump(), "1.0.2", true, FILE_NAME)->version, "1.2.0");
   EXPECT_FALSE(newest(list.dump(), "1.1.0", false, FILE_NAME));
   auto one = *newest(list.dump(), "1.0.2", false, FILE_NAME);
-  EXPECT_EQ(one.sha256, std::string(64, 'a'));
   EXPECT_EQ(one.size, 5);
   EXPECT_EQ(one.page, "https://github.com/DerekDefense/DuoShine/releases/tag/v1.1.0");
   EXPECT_ANY_THROW(newest("<html>", "1.0.2", false, FILE_NAME));
@@ -176,6 +211,24 @@ TEST_F(DuoShineUpdateTest, InstallsAfterAYesAndOnlyWhatIsOnOffer) {
   auto state = updater.state();
   EXPECT_EQ(state["failed"], failed);
   EXPECT_FALSE(state.contains("installing"));
+}
+
+TEST_F(DuoShineUpdateTest, OffersNothingThatIsNotSigned) {
+  unsigned_version = "1.1.0";
+  auto updater = make();
+  updater.request({{"check", true}});
+  updater.tick();
+  auto state = updater.state();
+  EXPECT_TRUE(state["available"].is_null());
+  EXPECT_NE(state["trouble"].get<std::string>().find("1.1.0 is on GitHub, but isn't signed"), std::string::npos);
+  EXPECT_TRUE(updater.request({{"install", "1.1.0"}}).contains("refused"));
+  updater.tick();
+  EXPECT_TRUE(told.empty() && installed.empty());
+
+  unsigned_version.clear();
+  updater.request({{"check", true}});
+  updater.tick();
+  EXPECT_EQ(updater.state()["available"]["version"], "1.1.0");
 }
 
 TEST_F(DuoShineUpdateTest, ASkippedVersionStaysQuietUntilTheNextOneOrUntilAsked) {

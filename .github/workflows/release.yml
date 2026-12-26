@@ -1,11 +1,12 @@
 name: Release
 
-# Publishes a numbered DuoShine. Only this changes what people install, and only when someone starts it by hand: Actions,
-# Release, Run workflow. A number is used once, and what was published under it stays as it is.
+# Prepares a numbered DuoShine, when someone starts it by hand: Actions, Release, Run workflow. The result is a draft that nobody
+# else sees. `sign`, on the computer of the person who has the key, checks where it comes from, signs it and publishes it
+# (docs/development.md). Until then a number can be prepared again. What was published under it stays as it is.
 #
 # It builds `main` from nothing and puts it through every trial. Then it writes the version and the package's checksum into
-# steamos/install.sh, in a commit of its own that carries the version's tag, so that the checksum lies in the source and not
-# beside the download. GitHub signs which commit and which workflow each file came from.
+# steamos/install.sh, which becomes a file of the release, and also a commit of its own that carries the version's tag, where
+# DuoShine 1.1.0 and older look for it. GitHub signs which commit and which workflow each file came from.
 on:
   workflow_dispatch:
     inputs:
@@ -35,10 +36,15 @@ jobs:
       VERSION: ${{ inputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
       - run: |
+          key=$(sed -n 's/^\(ssh-ed25519 [^ ]*\).*/\1/p' src_assets/common/assets/release-key.pub)
+          [[ -n $key ]] || { echo "::error::release-key.pub has no key, so this DuoShine would never update itself."; exit 1; }
+          grep -qF "$key" docs/security.md || { echo "::error::docs/security.md doesn't name the key in release-key.pub."; exit 1; }
           [[ $GITHUB_REF == refs/heads/main ]] || { echo "::error::Releases are made from main."; exit 1; }
           [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::A version looks like this: 1.0.1"; exit 1; }
-          before=$(gh api "repos/$GITHUB_REPOSITORY/tags?per_page=100" -q '.[].name' | sed -nE 's/^v([0-9]{1,3}\.[0-9]+\.[0-9]+)$/\1/p') # Sunshine's own tags begin with a year
+          before=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" -q '.[] | select(.draft | not) | .tag_name' | sed -nE 's/^v([0-9]{1,3}\.[0-9]+\.[0-9]+)$/\1/p')
           [[ $(printf '%s\n' $before "$VERSION" | sort -V | tail -1) == "$VERSION" ]] && ! grep -qxF "$VERSION" <<<"$before" || { echo "::error::$VERSION isn't newer than what is published:" $before; exit 1; }
 
   steamos:
@@ -62,7 +68,7 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
       CHANGES: ${{ inputs.changes }}
-      KIND: ${{ inputs.prerelease && '--prerelease' || '--latest' }}
+      KIND: ${{ inputs.prerelease && '--prerelease' || '' }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -70,24 +76,25 @@ jobs:
         with: { name: duoshine-steamos, path: files }
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with: { name: duoshine-windows, path: files }
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
-        with: { subject-path: "files/*" }
       - run: |
           sum=$(sha256sum files/duoshine-steamos.tar.gz | cut -d' ' -f1)
           sed -i -E "s/^VERSION=.*/VERSION=$VERSION/; s/^SHA256=.*/SHA256=$sum/" steamos/install.sh
-          sed -i -E "s#(DuoShine/)v[0-9.]+(/steamos/install\.sh)#\1v$VERSION\2#" README.md
-          grep -qx "VERSION=$VERSION" steamos/install.sh && grep -qx "SHA256=$sum" steamos/install.sh && grep -q "DuoShine/v$VERSION/steamos/install.sh" README.md
+          grep -qx "VERSION=$VERSION" steamos/install.sh && grep -qx "SHA256=$sum" steamos/install.sh
+          cp steamos/install.sh files/
+          (cd files && sums=$(sha256sum -- *) && { echo "# DuoShine $VERSION"; echo "# made from $GITHUB_SHA"; echo "$sums"; } >checksums.txt); cat files/checksums.txt
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with: { subject-path: "files/*" }
+      - run: |
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -qm "DuoShine $VERSION: the installer names it" steamos/install.sh README.md
-          git tag "v$VERSION" && git push -q origin "v$VERSION"
+          git commit -qm "DuoShine $VERSION: the installer names it" steamos/install.sh
+          git tag -f "v$VERSION" && git push -q -f origin "v$VERSION" # nothing is published under it yet, so it may move
           {
             printf '%s\n\n' "$CHANGES"
             echo "**SteamOS:** in Desktop Mode, in Konsole:"
-            printf '\n```bash\ncurl -fsSL https://raw.githubusercontent.com/%s/v%s/steamos/install.sh | bash\n```\n\n' "$GITHUB_REPOSITORY" "$VERSION"
+            printf '\n```bash\ncurl -fsSL https://github.com/%s/releases/download/v%s/install.sh | bash\n```\n\n' "$GITHUB_REPOSITORY" "$VERSION"
             echo "**Windows:** \`duoshine-windows-installer.exe\` below. If you have Sunshine, read [Switching from Sunshine](https://github.com/$GITHUB_REPOSITORY/blob/v$VERSION/docs/guide.md#switching-from-sunshine) first. Streaming from Windows hasn't been tested on a real PC yet."
-            printf '\nBuilt from %s in [this run](%s/%s/actions/runs/%s). To check that a file is what came out of it:\n\n```bash\ngh attestation verify duoshine-steamos.tar.gz --repo %s\n```\n\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_REPOSITORY"
-            echo '```'; (cd files && sha256sum -- *); echo '```'
+            printf '\nBuilt from %s in [this run](%s/%s/actions/runs/%s). `checksums.txt` is signed by its maker: see [Verifying a release](https://github.com/%s/blob/main/docs/security.md#verifying-a-release).\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_REPOSITORY"
           } >notes.md
-          gh release create "v$VERSION" --verify-tag "$KIND" --title "DuoShine $VERSION" --notes-file notes.md files/*
-          # The README on main goes on naming the newest version that is for everyone
-          [[ $KIND == --prerelease ]] || git push -q origin HEAD:main || echo "::warning::main has moved on or is protected. Merge the tag v$VERSION into it, so that its README names the new version."
+          [[ $(gh release view "v$VERSION" --json isDraft --jq .isDraft 2>/dev/null) != true ]] || gh release delete "v$VERSION" --yes # an earlier draft of this number
+          gh release create "v$VERSION" --draft --verify-tag ${KIND:+"$KIND"} --title "DuoShine $VERSION" --notes-file notes.md files/*
+          printf 'The draft is ready. To sign and publish it:\n\n```bash\n~/DuoSign/sign DuoShine %s %s\n```\n' "$VERSION" "${GITHUB_SHA:0:7}" | tee -a "$GITHUB_STEP_SUMMARY"

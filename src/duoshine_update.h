@@ -27,9 +27,9 @@ namespace duoshine::update {
     bool prerelease = false;
     std::string notes;  ///< What changed, without the part about installing that every release page has.
     std::string page;
-    std::string file;  ///< Where the file for this system is, with its size and checksum as GitHub tells them.
+    std::string file;  ///< Where the file for this system is.
     std::int64_t size = 0;
-    std::string sha256;
+    std::string sha256;  ///< From the list that the maker signed.
   };
 
   /// Whether `a` is a newer number than `b`. Only plain numbers such as 1.2.0 count, and a test build, which has none, is older than all.
@@ -60,6 +60,8 @@ namespace duoshine::update {
     std::function<std::int64_t()> now;  ///< In seconds.
     std::function<bool()> streaming;
     std::function<std::string()> list;  ///< Gets GitHub's list of releases, or throws.
+    std::function<std::optional<std::string>(const std::string &, const std::string &)> file;  ///< Gets a small file of a version, or nothing if it has none, or throws.
+    std::function<std::string()> keys;  ///< The public keys whose signatures count.
     std::function<void(const release_t &)> tell;  ///< Called about once a minute while there is one to tell about.
     std::function<void(const release_t &, const std::function<void(int)> &)> install;  ///< Starts it, with the percentage fetched so far, or throws.
     std::function<std::string()> failed;  ///< What went wrong after it was started, if anything did. Says so once.

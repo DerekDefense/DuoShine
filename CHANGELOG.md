@@ -2,6 +2,11 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
+## 1.2.0 (not released yet)
+
+- Security: releases are signed by their maker, with a key that isn't on GitHub. From this version on, DuoShine offers and installs only versions that have this signature, so control of the GitHub account isn't enough to change what is installed.
+- **SteamOS:** the installer is one of the release's files, and is on the signed list too.
+
 ## 1.1.0 (26 December 2026)
 
 - DuoShine looks for a new version once a day and tells you: in Gaming Mode, in Desktop Mode, on Windows and on the settings page. It installs one after you say yes, and never during a stream. The daily look can be turned off.

@@ -5,7 +5,7 @@ name: Windows
 on:
   push:
     branches: [main]
-    paths: ["src/**", "cmake/**", "CMakeLists.txt", "windows/**", "tools/**", "src_assets/**", ".github/workflows/windows.yml", "scripts/duoshine/try_windows.ps1"]
+    paths: ["src/**", "cmake/**", "CMakeLists.txt", "windows/**", "tools/**", "src_assets/**", ".github/workflows/windows.yml", "scripts/duoshine/try_windows.ps1", "scripts/duoshine/pretend_github.py"]
   workflow_dispatch:
   workflow_call:
     inputs:

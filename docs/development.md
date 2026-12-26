@@ -13,6 +13,7 @@ Every change to Sunshine's own files is marked `duoshine` in a comment. `git dif
 | `src/pyrowave_encode.*`, `third-party/pyrowave` | PyroWave, video format 100. A frame is 8 bytes (width, height, HDR, 0; 16 bits each, little-endian) followed by one PyroWave packet |
 | `src/platform/linux/gamescopegrab.cpp` | capture of Gaming Mode. Gamescope offers its output, not larger than requested, so DuoShine requests the size at which the game has exactly the right size, and crops the rest |
 | `steamos/` | the package: installer, `duoshine` command, virtual screen, patch for Gamescope |
+| `src/duoshine_signature.*` | whether a release is signed by its maker, in the format of `ssh-keygen -Y sign` |
 | `src/duoshine_update.*` | new versions: the daily look, the choices, and installing after a yes. `GET` and `POST /api/duoshine/update` for the settings page, the panel and the `duoshine` command |
 | `decky/` | the panel in Gaming Mode |
 | `windows/` | the virtual display on Windows |
@@ -34,7 +35,7 @@ Every change to Sunshine's own files is marked `duoshine` in a comment. `git dif
 | Restoring sizes after DuoShine was stopped during a game | container |
 | Mouse and controller input on the virtual screen | GitHub, on every change |
 | Updating from 1.0.0, installing, pairing, uninstalling | GitHub, on every change |
-| Finding a new version, updating to it after a yes, putting the old one back if the new one doesn't start | GitHub, on every change, with the newest release |
+| Finding a new version, updating to it after a yes, putting the old one back if the new one doesn't start | GitHub, on every change, with a pretend release that is signed for the test |
 | Network traffic | GitHub, on every change |
 | Sunshine's own tests | GitHub, on every change. Those that need a mouse or a graphics card are skipped |
 | Windows: installing with and without Sunshine, updating from 1.0.1, updating itself, name and icon, keeping settings, uninstalling, returning to Sunshine | GitHub's Windows Server 2025, silent installation |
@@ -59,8 +60,8 @@ Every change to Sunshine's own files is marked `duoshine` in a comment. `git dif
 | --- | --- |
 | *SteamOS* | builds the package and the patched Gamescope, runs all tests, and records the network traffic. It fails if DuoShine contacts anything but the client and the local network's discovery |
 | *Windows* | builds, installs and uninstalls |
-| *Release* | runs both, then publishes. Started by hand |
-| *Published* | installs, updates and uninstalls the published release as described in the README, and verifies its signatures |
+| *Release* | runs both, then prepares a release as a draft. Started by hand |
+| *Published* | installs, updates and uninstalls the published release as described in the README, and verifies its signatures. Runs after every release |
 | *Sunshine* | compares `SUNSHINE.json` with Sunshine's security advisories every day, and opens an issue if a fix is missing |
 
 Pushing to `main` doesn't change what users install. Actions are pinned to commits.
@@ -70,9 +71,13 @@ Pushing to `main` doesn't change what users install. Actions are pinned to commi
 1. Update [CHANGELOG.md](../CHANGELOG.md).
 2. Run *Actions, Release* on `main`, with the new number and a short summary.
 
-The workflow builds everything from scratch and runs all tests. It then has GitHub attest the files, writes the version and checksum into `steamos/install.sh` and the version into the README, tags that commit, publishes the release, and moves `main` to it. If `main` is protected or has moved on, merge the tag into it by hand.
+The workflow builds everything from scratch and runs all tests. It writes the version and checksum into `steamos/install.sh`, lists all files in `checksums.txt`, has GitHub attest them, and puts them into a draft that only the repository's owner sees. The filled-in installer also gets a commit of its own with the version's tag, because DuoShine 1.1.0 and older look for it there. The run's summary ends with the command for the next step:
 
-A number is used once. `duoshine update` fetches the installer from the tag of the newest release, and that installer accepts only its own package.
+3. On the computer that has the key: `~/DuoSign/sign DuoShine 1.2.0 1a2b3c4`. The last word is the commit that was meant to be released. This tool is [part of DuoLoader](https://github.com/DerekDefense/DuoLoader/blob/main/docs/development.md#publishing-a-release). It checks GitHub's proof that every file was built from that commit, signs `checksums.txt` and publishes the draft.
+
+Only sign a release that you expect, with a commit that you know from elsewhere than its release page. Until it is published, a number can be prepared again. After that it is used up.
+
+The key's public half is in `src_assets/common/assets/release-key.pub`, and is written in [Security](security.md#verifying-a-release). To change to another key, put both into the file, one to a line, and sign that release with the old one. If the key is lost, everyone has to install the next version by hand.
 
 ## Updating Sunshine
 

@@ -1,12 +1,12 @@
 #!/bin/bash
 # Installs the published 1.0.0, updates it to a new package, installs that one afresh, pairs, and uninstalls, as a user would.
-# Then DuoShine looks for a new version by itself, and a package that wasn't released yet updates itself to the newest that was.
+# Then DuoShine finds a new version on a pretend GitHub, refuses it while it isn't signed by its maker, and installs it when it is.
 # For a machine with a systemd user session and PipeWire, as an ordinary user who may use sudo.   try_install.sh PACKAGE.tar.gz [PROBE]
 set -uo pipefail
 package=$(realpath "$1") probe=${2:+$(realpath "$2")}
 cd "$(dirname "$0")/../.."
 fails=0 at=$HOME/.local/share/duoshine config=$HOME/.config/duoshine rules=/etc/udev/rules.d/60-duoshine.rules
-state=$config/sunshine/sunshine_state.json; work=$(mktemp -d); trap 'rm -rf "${work:?}"' EXIT
+state=$config/sunshine/sunshine_state.json; work=$(mktemp -d); trap 'sudo pkill -f pretend_github.py; sudo sed -i "/pretend GitHub/d" /etc/hosts; sudo rm -rf "${work:?}"' EXIT
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} PATH=$HOME/.local/bin:$PATH DUO_PROBE=$work/probe
 memory=$XDG_RUNTIME_DIR/duoshine
 check() { if eval "$2"; then echo "ok    $1"; else echo "WRONG $1"; fails=$((fails + 1)); fi; }
@@ -93,19 +93,25 @@ mkdir "$work/broken"; tar -xzf "$package" -C "$work/broken"; printf '#!/bin/bash
 was=$(duoshine version); said=$(bash steamos/install.sh "$work/broken.tar.gz"); echo "$said" | tail -1
 check "one that doesn't start is taken back, and the one before runs as it was" '[[ $said == *"you still have the one from before"* ]] && answers && [[ $(duoshine version) == "$was" && $(devices) == "$before" ]]'
 "$at/bin/duoshine" update run 9.9.9; check "if installing goes wrong, the reason is shown" '[[ $(is failed) == *"9.9.9 couldn"* ]]'
-duoshine update check >/dev/null; until_is checking False; newest=$(is available.version); trouble=$(is trouble)
-if [[ $trouble == *"asks to wait"* ]]; then echo "-- GitHub asks this machine to wait, so the rest isn't tried: $trouble"
-elif [[ $(duoshine version) =~ ^[0-9.]+$ ]]; then check "a released version finds nothing newer" '[[ $newest == None && $trouble == None ]]'
-else
-	published=$(curl -fsS -o /dev/null -w '%{redirect_url}' https://github.com/DerekDefense/DuoShine/releases/latest); published=${published##*/v}
-	check "it finds the newest release, $published" '[[ -n $published && $newest == "$published" ]]'
-	check "duoshine update says the same and changes nothing" '[[ $(duoshine update </dev/null) == *"The newest is:     $published"*"Nothing was changed."* && $(duoshine version) == "$was" ]]'
-	duoshine update skip "$newest" >/dev/null; check "it can be skipped" '[[ $(is available.skipped) == True ]]'
-	duoshine update install "$newest" | cut -c1-300
-	for _ in {1..150}; do [[ $(duoshine version) == "$newest" ]] && break; sleep 1; done; sleep 3
-	check "after a yes it is $newest, and runs" 'answers && [[ $(duoshine version) == "$newest" ]]'
-	check "its settings and paired devices are the same" '[[ $(devices) == "$before" && -s $config/sunshine.conf ]]'
-	[[ $(duoshine version) == "$newest" ]] || { journalctl --user -u duoshine-update-run --no-pager | tail -20; cat "$config/sunshine/update.log"; }
-fi
+next=99.0.0 web=$work/github
+mkdir "$work/next"; tar -xzf "$package" -C "$work/next"; echo $next >"$work/next/share/VERSION"; mkdir "$work/files"; tar -czf "$work/files/duoshine-steamos.tar.gz" -C "$work/next" .
+sed -E "s/^VERSION=.*/VERSION=$next/; s/^SHA256=.*/SHA256=$(sha256sum <"$work/files/duoshine-steamos.tar.gz" | cut -d' ' -f1)/" steamos/install.sh >"$work/files/install.sh"
+sudo python3 scripts/duoshine/pretend_github.py "$web" $next "$work"/files/* >"$work/github.log" 2>&1 &
+for _ in {1..40}; do [[ -e $web/ready ]] && break; sleep 0.5; done; sudo chmod a+rx "$web"
+sudo cp "$web/web.pem" /usr/local/share/ca-certificates/pretend-github.crt; sudo update-ca-certificates >/dev/null 2>&1
+echo "127.0.0.1 api.github.com github.com release-assets.githubusercontent.com # pretend GitHub" | sudo tee -a /etc/hosts >/dev/null
+duoshine update check >/dev/null; until_is checking False
+check "a new version without its maker's signature isn't offered" '[[ $(is available) == None && $(is trouble) == *"$next is on GitHub, but isn"* ]]'
+"$at/bin/duoshine" update run $next; check "nor installed" '[[ $(is failed) == *"signed by DuoShine"* && $(duoshine version) == "$was" ]]'
+cp "$web/key.pub" "$at/share/sunshine/release-key.pub"
+duoshine update check >/dev/null; until_is checking False; newest=$(is available.version)
+check "with it, it is" '[[ $newest == "$next" && $(is trouble) == None ]]'
+check "duoshine update says the same and changes nothing" '[[ $(duoshine update </dev/null) == *"The newest is:     $next"*"Nothing was changed."* && $(duoshine version) == "$was" ]]'
+duoshine update skip "$newest" >/dev/null; check "it can be skipped" '[[ $(is available.skipped) == True ]]'
+duoshine update install "$newest" | cut -c1-300
+for _ in {1..150}; do [[ $(duoshine version) == "$next" ]] && break; sleep 1; done; sleep 3
+check "after a yes it is $next, and runs" 'answers && [[ $(duoshine version) == "$next" ]]'
+check "its settings and paired devices are the same" '[[ $(devices) == "$before" && -s $config/sunshine.conf ]]'
+[[ $(duoshine version) == "$next" ]] || { journalctl --user -u duoshine-update-run --no-pager | tail -20; cat "$config/sunshine/update.log"; duoshine update state; tail -5 "$work/github.log" "$web/log"; }
 duoshine uninstall </dev/null >/dev/null; check "nothing is left" nothing_left
 echo "$fails wrong"; exit $((fails > 0))

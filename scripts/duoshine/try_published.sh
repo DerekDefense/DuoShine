@@ -9,10 +9,10 @@ check() { if eval "$2"; then echo "ok    $1"; else echo "WRONG $1"; fails=$((fai
 answers() { for _ in {1..60}; do curl -sk -o /dev/null https://127.0.0.1:47990 && return; sleep 0.5; done; return 1; }
 update() { echo "$1" | script -qec 'duoshine update' /dev/null; } # as if someone sat in front of it
 
-command=$(grep -m1 -E '^curl .*steamos/install\.sh \| bash$' README.md); version=$(sed -nE 's#.*/v([0-9.]+)/steamos.*#\1#p' <<<"$command")
-newest=$(curl -fsS -o /dev/null -w '%{redirect_url}' "https://github.com/DerekDefense/DuoShine/releases/latest"); newest=${newest##*/tag/v}
+command=$(grep -m1 -E '^curl .*install\.sh \| bash$' README.md)
+version=$(curl -fsS -o /dev/null -w '%{redirect_url}' "https://github.com/DerekDefense/DuoShine/releases/latest"); version=${version##*/tag/v}
 echo "== the README's own words: $command"
-check "the README names the newest release, $newest" '[[ $version == "$newest" ]]'
+check "that installs the newest release, $version" '[[ $command == *"/releases/latest/download/"* || $command == *"/v$version/"* ]]'
 bash -c "$command" | tail -5
 check "it is version $version" '[[ $(duoshine version) == "$version" ]]'
 check "its service runs" 'systemctl --user is-active --quiet duoshine.service'
@@ -24,7 +24,7 @@ check "its own Gamescope came along" '[[ -x $at/gamescope/gamescope ]]'
 
 echo "== duoshine update"
 check "nothing is newer" '[[ $(update y) == *"There is nothing newer."* ]]'
-echo 0.9.0 >"$at/share/VERSION"; echo "# mine" >>"$config/sunshine.conf"
+duoshine stop; echo 0.9.0 >"$at/share/VERSION"; echo "# mine" >>"$config/sunshine.conf"
 check "from an older one it names both, and a no changes nothing" 'said=$(update n); [[ $said == *0.9.0*"$version"*"Nothing was changed."* && $(duoshine version) == 0.9.0 ]]'
 update y | tail -4
 check "a yes installs $version" '[[ $(duoshine version) == "$version" ]]'
@@ -38,11 +38,18 @@ check "and nothing runs" '! systemctl --user is-active --quiet duoshine.service 
 
 echo "== who made the files"
 work=$(mktemp -d); trap 'rm -rf "${work:?}"' EXIT
-for url in $(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN:-}" "https://api.github.com/repos/DerekDefense/DuoShine/releases/tags/v$version" | sed -nE 's/.*"browser_download_url": "([^"]+)".*/\1/p'); do
-	file=${url##*/}; curl -fsSL -o "$work/$file" "$url"
-	check "$file: signed by DuoShine's release workflow" 'gh attestation verify "$work/$file" --repo DerekDefense/DuoShine --signer-workflow DerekDefense/DuoShine/.github/workflows/release.yml >"$work/said" 2>&1'
-	tail -4 "$work/said"
+for url in $(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN:-}" "https://api.github.com/repos/DerekDefense/DuoShine/releases/tags/v$version" | sed -nE 's/.*"browser_download_url": "([^"]+)".*/\1/p'); do curl -fsSL -o "$work/${url##*/}" "$url"; done
+if [[ -f $work/checksums.txt.sig ]]; then # from 1.2.0 on
+	commit=$(sed -n 's/^# made from //p' "$work/checksums.txt"); sed -n 's/^ssh-ed25519 /DerekDefense &/p' src_assets/common/assets/release-key.pub >"$work.allowed"
+	check "signed by its maker" 'ssh-keygen -Y verify -f "$work.allowed" -I DerekDefense -n duo-release -s "$work/checksums.txt.sig" <"$work/checksums.txt"'
+	check "every file is the one on the list" '(cd "$work" && grep -v "^#" checksums.txt | sha256sum -c --strict)'
+else commit=$(gh api "repos/DerekDefense/DuoShine/commits/v$version" --jq '.parents[0].sha'); fi
+# With the same questions that `sign` asks before it signs
+built() { gh attestation verify "$1" --repo DerekDefense/DuoShine --signer-workflow DerekDefense/DuoShine/.github/workflows/release.yml --source-ref refs/heads/main --source-digest "$2" --deny-self-hosted-runners; }
+for file in "$work"/*; do
+	[[ $file == *.sig ]] || check "${file##*/}: built by GitHub from ${commit:0:7}" 'built "$file" "$commit" >"$work.said" 2>&1 || { cat "$work.said"; false; }'
 done
+check "another source is refused" '! built "$work/duoshine-steamos.tar.gz" 0123456789abcdef0123456789abcdef01234567 >/dev/null 2>&1'
 echo "changed" >>"$work/duoshine-steamos.tar.gz"
 check "a changed file is refused" '! gh attestation verify "$work/duoshine-steamos.tar.gz" --repo DerekDefense/DuoShine >/dev/null 2>&1'
 echo "$fails wrong"; exit $((fails > 0))
