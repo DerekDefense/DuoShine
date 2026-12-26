@@ -74,6 +74,7 @@ run) # what the service starts
 	link_libraries
 	new_login || exit 1 # never without one: then anybody at this PC could choose it
 	python3 "$HERE/bin/duoshine-games" "$CONFIG" || true
+	python3 "$HERE/bin/duoshine-announce" "$CONFIG" & # ends with the service
 	cd "$HERE" || exit 1
 	# In Gaming Mode nobody has a terminal, so its answers are written down for `duoshine check` in Desktop Mode.
 	(sleep 60; if pgrep gamescope >/dev/null; then bash "$HERE/bin/duoshine-check" 2>/dev/null | filter >"$CONFIG/check-in-gaming-mode.txt"; fi) &

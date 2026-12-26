@@ -2,6 +2,10 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
+## Unreleased
+
+- Fixed: **SteamOS:** devices didn't find the PC by themselves, and its address had to be typed in. SteamOS keeps the service that Sunshine needs for this turned off, so DuoShine now announces the PC itself.
+
 ## 1.2.0 (26 December 2026)
 
 - Security: releases are signed by their maker, with a key that isn't on GitHub. From this version on, DuoShine offers and installs only versions that have this signature, so control of the GitHub account isn't enough to change what is installed.

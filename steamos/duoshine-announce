@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Tells the local network that this PC is here, so that DuoLight and other Moonlight clients find it by themselves.
+
+Sunshine leaves this to Avahi, which SteamOS keeps turned off unless its developer mode is on. Turning it on needs the
+password, and the next SteamOS may turn it off again. So this answers the one question clients ask, "who is there to stream
+from?" (mDNS, RFC 6762 and 6763), and nothing else. It speaks to the local network only. Where Avahi runs, it isn't needed.
+"""
+import fcntl, hashlib, os, pathlib, re, select, signal, socket, struct, sys, time
+
+GROUP, PORT = "224.0.0.251", 5353
+A, PTR, TXT, SRV, ANY = 1, 12, 16, 33, 255
+OURS = 0x8001  # class IN, and "forget what you knew": for records that only this PC has
+IP_PKTINFO = 8
+UP, LOOPBACK, POINT_TO_POINT, MULTICAST = 0x1, 0x8, 0x10, 0x1000
+
+def names(host, machine):
+    """This PC's names. Many PCs are called "steamos", so each carries a mark made from its machine's number, which can't be
+    worked out from it. No other PC has the same names, so nobody has to be asked whether they are free."""
+    mark = hashlib.sha256(b"DuoShine announces " + machine).hexdigest()[:8]
+    clean = re.sub(r"[^A-Za-z0-9-]", "-", host.split(".")[0])[:48].strip("-") or "DuoShine"
+    return (f"{clean}-{mark}", "_nvstream", "_tcp", "local"), (f"duoshine-{mark}", "local")
+
+SERVICE, EVERY_SERVICE = ("_nvstream", "_tcp", "local"), ("_services", "_dns-sd", "_udp", "local")
+
+def pack(name): return b"".join(bytes([len(p)]) + p for p in (part.encode() for part in name)) + b"\0"
+
+def unpack(data, at):
+    """A name and the place after it. Each jump has to go further back, so a wrong packet can't lead in circles."""
+    parts, after, limit = [], None, at
+    while True:
+        size = data[at]
+        if size >= 0xC0:
+            to = (size & 0x3F) << 8 | data[at + 1]
+            if after is None: after = at + 2
+            if to >= limit: raise ValueError("a jump forward")
+            at = limit = to
+        elif size > 63: raise ValueError("no such label")
+        elif size == 0: return tuple(parts), after if after is not None else at + 1
+        else:
+            if at + 1 + size > len(data) or len(parts) > 32: raise ValueError("too long")
+            parts.append(data[at + 1:at + 1 + size].decode("utf-8", "replace")); at += 1 + size
+
+def lower(name): return tuple(part.lower() for part in name)
+
+class Announcer:
+    def __init__(self, host, machine, port):
+        self.instance, self.host = names(host, machine)
+        self.port = port
+
+    def record(self, name, kind, life, data, shared=False):
+        return pack(name) + struct.pack("!HHIH", kind, 1 if shared else OURS, life, len(data)) + data
+
+    def pointer(self, life=4500): return self.record(SERVICE, PTR, life, pack(self.instance), shared=True)
+    def kind(self, life=4500): return self.record(EVERY_SERVICE, PTR, life, pack(SERVICE), shared=True)
+    def place(self, life=120): return self.record(self.instance, SRV, life, struct.pack("!HHH", 0, 0, self.port) + pack(self.host))
+    def text(self, life=4500): return self.record(self.instance, TXT, life, b"\0")
+    def address(self, address, life=120): return self.record(self.host, A, life, socket.inet_aton(address))
+
+    def announcement(self, address, gone=False):
+        life = {"life": 0} if gone else {}
+        return self.message([self.pointer(**life), self.place(**life), self.text(**life), self.address(address, **life)])
+
+    @staticmethod
+    def message(answers, extra=(), number=0, question=b""):
+        return struct.pack("!6H", number, 0x8400, 1 if question else 0, len(answers), 0, len(extra)) + question + b"".join(answers) + b"".join(extra)
+
+    def answer(self, data, address, legacy):
+        """The reply to a packet, and whether it was asked to come to the asker alone. None if it isn't for us."""
+        number, flags, questions, known = struct.unpack_from("!4H", data)
+        if flags & 0xF800 or questions > 64: return None  # an answer, or something else than a question
+        at, answers, extra, alone, asked = 12, [], [], True, b""
+        service, instance, host, every = lower(SERVICE), lower(self.instance), lower(self.host), lower(EVERY_SERVICE)
+        pointer = False
+        for _ in range(questions):
+            start = at
+            name, at = unpack(data, at)
+            kind, group = struct.unpack_from("!HH", data, at); at += 4
+            name, hits = lower(name), []
+            if group & 0x7FFF not in (1, 255): continue
+            if name == service and kind in (PTR, ANY): hits, pointer = [self.pointer()], True; extra = [self.place(), self.text(), self.address(address)]
+            elif name == every and kind in (PTR, ANY): hits = [self.kind()]
+            elif name == instance:
+                if kind in (SRV, ANY): hits.append(self.place()); extra = extra or [self.address(address)]
+                if kind in (TXT, ANY): hits.append(self.text())
+            elif name == host and kind in (A, ANY): hits = [self.address(address)]
+            if hits:
+                answers += [h for h in hits if h not in answers]
+                alone = alone and bool(group & 0x8000)
+                if not asked: asked = pack(self.instance if name == instance else self.host if name == host else SERVICE if name == service else EVERY_SERVICE) + struct.pack("!HH", kind, 1)
+        # Whoever says that they know this PC already gets no answer about that.
+        if pointer and known <= 256:
+            for _ in range(known):
+                name, at = unpack(data, at)
+                kind, _, life, size = struct.unpack_from("!HHIH", data, at); at += 10
+                if lower(name) == service and kind == PTR and life >= 2250 and lower(unpack(data, at)[0]) == instance: answers = [a for a in answers if a != self.pointer()]
+                at += size
+        if not answers: return None
+        extra = [e for e in extra if e not in answers]
+        if legacy: # an ordinary program that knows nothing of this way of asking
+            plain = lambda all: [self.short(r) for r in all]
+            return self.message(plain(answers), plain(extra), number, asked), True
+        return self.message(answers, extra), alone
+
+    @staticmethod
+    def short(record):
+        _, at = unpack(record, 0)
+        kind, _, life = struct.unpack_from("!HHI", record, at)
+        return record[:at] + struct.pack("!HHI", kind, 1, min(life, 10)) + record[at + 8:]
+
+def networks():
+    """The networks this PC is in, by the number of the card: address and mask. Not the ones of a VPN."""
+    found = {}
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        def ask(what, name): return fcntl.ioctl(s, what, struct.pack("256s", name.encode()[:15]))
+        for index, name in socket.if_nameindex():
+            try:
+                flags, = struct.unpack_from("H", ask(0x8913, name), 16)
+                if not flags & UP or not flags & MULTICAST or flags & (LOOPBACK | POINT_TO_POINT): continue
+                found[index] = socket.inet_ntoa(ask(0x8915, name)[20:24]), socket.inet_ntoa(ask(0x891B, name)[20:24])
+            except OSError: pass  # no address, or just unplugged
+    return found
+
+def inside(address, network):
+    number = lambda a: struct.unpack("!I", socket.inet_aton(a))[0]
+    return number(address) & number(network[1]) == number(network[0]) & number(network[1])
+
+def serve(announcer):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    # Others on this PC listen at the same place, Steam for one.
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try: s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+    except OSError: pass
+    s.setsockopt(socket.IPPROTO_IP, IP_PKTINFO, 1)
+    s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+    s.setsockopt(socket.IPPROTO_IP, socket.IP_TTL, 255)
+    s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 1)
+    s.bind(("", PORT))
+    s.setblocking(False)
+
+    def send(data, index, to=(GROUP, PORT)):
+        try:
+            s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, struct.pack("4s4si", b"\0" * 4, b"\0" * 4, index))
+            s.sendto(data, to)
+        except OSError: pass  # that network has just gone
+
+    joined, said, repeat = {}, {}, []
+    def look():
+        now = networks()
+        for index in set(joined) | set(now):
+            if joined.get(index) == now.get(index): continue
+            member = struct.pack("4s4si", socket.inet_aton(GROUP), b"\0" * 4, index)
+            if index not in now or index in joined:
+                try: s.setsockopt(socket.IPPROTO_IP, socket.IP_DROP_MEMBERSHIP, member)
+                except OSError: pass
+                joined.pop(index, None)
+            if index in now:
+                try: s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, member)
+                except OSError: continue
+                joined[index] = now[index]
+                send(announcer.announcement(now[index][0]), index)
+                repeat.append((time.monotonic() + 1, index))
+
+    def leave(*_):
+        for index, (address, _) in joined.items(): send(announcer.announcement(address, gone=True), index)
+        sys.exit(0)
+    signal.signal(signal.SIGTERM, leave); signal.signal(signal.SIGINT, leave)
+
+    checked = 0
+    while True:
+        now = time.monotonic()
+        if now - checked >= 10: checked = now; look()  # another network, or awake again with another address
+        for one in [r for r in repeat if r[0] <= now]:
+            repeat.remove(one)
+            if one[1] in joined: send(announcer.announcement(joined[one[1]][0]), one[1])
+        wait = min([checked + 10] + [r[0] for r in repeat]) - now
+        if not select.select([s], [], [], max(0.01, wait))[0]: continue
+        try: data, extra, _, sender = s.recvmsg(9000, 64)
+        except OSError: continue
+        index = next((struct.unpack_from("i", d)[0] for level, kind, d in extra if level == socket.IPPROTO_IP and kind == IP_PKTINFO), 0)
+        # Only for devices in the same network, so that nobody further away can have answers sent anywhere.
+        if index not in joined or not inside(sender[0], joined[index]): continue
+        try: reply = announcer.answer(data, joined[index][0], legacy=sender[1] != PORT)
+        except (ValueError, IndexError, struct.error): continue
+        if not reply: continue
+        message, alone = reply
+        if alone: send(message, index, sender)
+        # To everybody at most once a second, however often it is asked.
+        if sender[1] == PORT and now - said.get(index, -1) >= 1: said[index] = now; send(message, index)
+
+def main():
+    config = pathlib.Path(sys.argv[1])
+    if pathlib.Path("/run/avahi-daemon/socket").exists() and "--always" not in sys.argv: return
+    try: text = (config / "sunshine.conf").read_text(errors="replace")
+    except OSError: text = ""
+    port = int((re.search(r"^\s*port\s*=\s*(\d{4,5})\s*$", text, re.M) or [0, 47989])[1])
+    try: machine = pathlib.Path("/etc/machine-id").read_bytes().strip()
+    except OSError: machine = os.uname().nodename.encode()
+    serve(Announcer(os.uname().nodename, machine, port))
+
+if __name__ == "__main__": main()

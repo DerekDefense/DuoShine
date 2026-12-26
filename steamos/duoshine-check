@@ -14,6 +14,7 @@ session=$(command -v gamescope-session 2>/dev/null || ls /usr/lib/steamos/gamesc
 line "  after it ends" "$(grep -rhis "^Relogin=true" /etc/sddm.conf /etc/sddm.conf.d /usr/lib/sddm/sddm.conf.d | grep -q . && echo "SteamOS logs in again by itself" || echo "someone has to log in")"
 line "PipeWire" "$(pipewire --version 2>/dev/null | sed -n 's/^Linked with libpipewire //p')"
 line "DuoShine's own Gamescope" "$(own=$HOME/.local/share/duoshine/gamescope/gamescope; if [[ ! -x $own ]]; then echo "not here"; elif "$own" --help >/dev/null 2>&1; then echo "runs on this SteamOS"; else echo "doesn't run on this SteamOS: $(ldd "$own" 2>&1 | grep -E 'not found' | head -3 | tr '\n' ' ')"; fi)"
+line "Devices find this PC" "$(if [[ -S /run/avahi-daemon/socket ]]; then echo "through Avahi"; elif pgrep -f duoshine-announce >/dev/null; then echo "through DuoShine itself"; else echo "no: DuoShine isn't running"; fi)"
 echo; echo "Screens"
 for c in /sys/class/drm/card*-*; do
 	[[ -f $c/status && $(<"$c/status") == connected ]] || continue

@@ -76,6 +76,7 @@ jobs:
       - run: "[ ! -f decky/build.sh ] || bash decky/build.sh"
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with: { name: duoshine-gamescope, path: gamescope }
+      - run: python3 scripts/duoshine/try_announce.py
       - run: scripts/duoshine/build_steamos.sh out gamescope/duoshine-gamescope.tar.gz
         env:
           DUOSHINE_VERSION: ${{ inputs.version }}

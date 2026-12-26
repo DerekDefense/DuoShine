@@ -150,7 +150,7 @@ From version 1.1.0, DuoShine looks for a new version once a day and tells you. I
 
 ## Troubleshooting
 
-- **The device doesn't find the PC:** both must be on the same network. Enter the PC's address on the device (`duoshine address`).
+- **The device doesn't find the PC:** both must be on the same network, and some routers keep Wi-Fi and cable apart. Enter the PC's address on the device (`duoshine address`).
 - **DuoShine isn't running after a start:** in rare cases it ends in the first second. Its service starts it again after five seconds.
 - **Gaming Mode restarts when a game starts or the device is folded:** SteamOS's Gamescope has a fault that capturing its picture can trigger. DuoShine avoids it, and it didn't occur in 360 folds in a test, but it can't be ruled out. The virtual screen isn't affected. Please [report it](https://github.com/DerekDefense/DuoShine/issues) with the output of `duoshine check`.
 - **Windows doesn't find programs by name after uninstalling:** the uninstaller, which comes from Sunshine, can damage the last entry of the *Path* variable if it ends in `\`. Open *Edit the system environment variables, Environment Variables, Path* under *System variables*, and replace a `"` at the end of the last line with `\`.
