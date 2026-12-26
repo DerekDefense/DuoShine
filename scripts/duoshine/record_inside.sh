@@ -32,9 +32,9 @@ web) curl -fsS -m 20 -o /dev/null -w 'the web page answered with %{http_code}\n'
 finish)
 	pkill -INT tcpdump; sleep 2; pkill -f 'ss -tunapOH'
 	tcpdump -nn -tt -r /tmp/packets.pcap >/out/packets 2>/dev/null
-	# An encrypted connection says in its first message, readably, which name it wants. This keeps the addresses asked for the versions.
+	# An encrypted connection says in its first message, readably, which name it wants. This keeps the addresses asked for the versions and their signatures.
 	tcpdump -nn -tt -A -r /tmp/packets.pcap 'tcp dst port 443' 2>/dev/null | grep -a . |
-		awk '/^[0-9]+\.[0-9]+ .* > [^ ]+\.443: /{split($0, a, " > "); sub(/\.443: .*/, "", a[2]); to = a[2]} /api\.github\.com/{print to}' | sort -u >/out/versions
+		awk '/^[0-9]+\.[0-9]+ .* > [^ ]+\.443: /{split($0, a, " > "); sub(/\.443: .*/, "", a[2]); to = a[2]} /^github\.com|api\.github\.com|release-assets\.githubusercontent\.com/{print to}' | sort -u >/out/versions
 	cp /tmp/parts /tmp/tcpdump.log /tmp/owners.log /out/
 	grep -aiE 'error|fatal|avahi|CLIENT' /tmp/sunshine.log | cut -c1-160 | tail -15; pgrep -af sunshine | head -2 ;;
 esac

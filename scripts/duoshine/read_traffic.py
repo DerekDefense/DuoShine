@@ -42,8 +42,8 @@ def end(text: str) -> tuple[str, int]:
     return (address, int(port)) if port.isdigit() and (address.count(".") == 3 or ":" in address) else (text, 0)
 
 
-# Which addresses were asked for the list of versions, by the name in the first message of the encrypted connection
-VERSIONS, GITHUB = "api.github.com", "GitHub, to see if there is a new version"
+# Which addresses were asked for the versions and their signatures, by the name in the first message of the encrypted connection
+VERSIONS, GITHUB = ("api.github.com", "github.com", "release-assets.githubusercontent.com"), "GitHub, to see if there is a new version"
 github = set(lines("versions"))
 
 
@@ -64,7 +64,7 @@ def amount(n: int) -> str:
 
 
 USES = {47984: "games, start, stop, changes, encrypted", 47989: "says what it is, and pairs", 47990: "settings page and the `duoshine` command", 48010: "agrees on picture and sound", 47998: "picture", 47999: "control and controller",
-        48000: "sound", 443: "the list of versions, encrypted", 5353: "says that a gaming PC is here", 53: "asks for an address"}
+        48000: "sound", 443: "the versions and their signatures, encrypted", 5353: "says that a gaming PC is here", 53: "asks for an address"}
 NAMES = "the network's name server"
 HEARD = "heard by everyone on the network, not answered"
 raw = collections.defaultdict(list)
@@ -101,7 +101,7 @@ for line in lines("packets"):
         f["parts"].append(now)
 
 problems = [f"{program} on the PC reached {where}, {proto} port {port}, during: {', '.join(f['parts'])}" for (where, proto, port, program), f in flows.items() if where not in ("itself", "the device", "the search on the local network", NAMES, HEARD) and not (where == GITHUB and program in ("sunshine", "duoshine::updat", "?"))]
-problems += [f"{name} was looked up, {n} times" for (name, _, where), n in asked.items() if where != "the search on the local network" and name != VERSIONS]
+problems += [f"{name} was looked up, {n} times" for (name, _, where), n in asked.items() if where != "the search on the local network" and name not in VERSIONS]
 looks = sum(f["out"] + f["back"] for (where, *_), f in flows.items() if where == GITHUB)
 if not looks:
     problems.append("DuoShine's daily look for a new version isn't in the recording.")
