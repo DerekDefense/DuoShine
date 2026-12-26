@@ -69,7 +69,8 @@ set(CPACK_NSIS_DELETE_ICONS_EXTRA
 set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL "ON")
 
 # duoshine: if the one before can't be uninstalled, CMake's installer says so and waits for a click. When DuoShine updates itself, nobody
-# sees that, and the PC would be left with neither. So a silent installer stops what still runs, and puts its files over the old ones.
+# sees that, and the PC would be left with neither. So a silent installer stops what still runs, removes the old
+# start menu, and puts its files over the old ones.
 file(READ "${CMAKE_ROOT}/Modules/Internal/CPack/NSIS.template.in" nsis_template)
 string(REPLACE "uninst_failed:\n" "uninst_failed:
   IfSilent 0 uninst_failed_seen
@@ -77,6 +78,10 @@ string(REPLACE "uninst_failed:\n" "uninst_failed:
   Pop $2
   nsExec::Exec 'taskkill /f /im sunshine.exe'
   Pop $2
+  SetShellVarContext all
+  RMDir /r '$SMPROGRAMS\\Sunshine'
+  RMDir /r '$SMPROGRAMS\\DuoShine'
+  SetShellVarContext current
   Goto inst
 uninst_failed_seen:
 " nsis_changed "${nsis_template}")
