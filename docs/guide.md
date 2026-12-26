@@ -133,6 +133,8 @@ From version 1.1.0, DuoShine looks for a new version once a day and tells you. I
 | **Windows** | a notification beside the clock. Click it to update |
 | **Settings page** | the new version and what changed, on the first page |
 
+<img src="images/duoshine-panel-update.png" width="320" alt="The panel in Gaming Mode: DuoShine 1.1.0 is available, with Update and Skip this version">
+
 - **Look now:** *Check for updates* is in the panel, on the settings page and, on Windows, in the menu beside the clock. In a terminal: `duoshine update`.
 - **Prereleases** are early versions for trying out. Turn on *Include prereleases* in the panel or on the settings page, or use `duoshine update prereleases on`.
 - **No daily look:** turn off *Look once a day* in the panel or on the settings page, or use `duoshine update automatic off`. The button still works.

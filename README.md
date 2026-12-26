@@ -22,6 +22,7 @@ What DuoShine adds to Sunshine:
 - **HDR from Gaming Mode,** with an optional virtual screen.
 - **[PyroWave](https://github.com/Themaister/pyrowave),** a codec with very low delay at high bitrates, and 4:4:4 colour on graphics cards whose encoders don't offer it.
 - **A panel in Gaming Mode** for pairing, status and quick settings, with [Decky Loader](https://decky.xyz).
+- **Updates with one click.** DuoShine tells you about a new version, and [installs it](docs/guide.md#updating) after you say yes.
 
 | | SteamOS | Windows |
 | --- | --- | --- |
