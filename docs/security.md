@@ -39,6 +39,8 @@ From version 1.1.0, there is one connection to the internet:
 
 Only encrypted connections to GitHub's own addresses are possible for this. If DuoShine is sent on to any other, it stops. GitHub sees your network's address and that DuoShine asks, as with a browser. Nothing about the PC, your devices or your games is sent.
 
+DuoShine trusts whatever is published in this repository: an update has no signature of its own yet that would protect it if someone else got control of the repository.
+
 ## What it stores
 
 - **Pairings and settings** in `~/.config/duoshine`.
