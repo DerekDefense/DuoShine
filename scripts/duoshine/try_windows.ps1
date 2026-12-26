@@ -23,6 +23,7 @@ function Run([string]$program, [string]$words) {
     if (-not $process.WaitForExit(180000)) {
         Say "WRONG $program is still running after three minutes. Open windows:"; $script:wrong++
         Get-Process | Where-Object MainWindowTitle | ForEach-Object { Say "      $($_.ProcessName): $($_.MainWindowTitle)" }
+        Get-CimInstance Win32_Process -Filter "ParentProcessId = $($process.Id)" | ForEach-Object { Say "      it waits for: $($_.CommandLine)" }
         Stop-Process $process.Id -Force; return
     }
     Say "      $(Split-Path $program -Leaf) $words ended with $($process.ExitCode) after $([int]((Get-Date) - $began).TotalSeconds) s"
@@ -105,6 +106,14 @@ Check 'the settings page shows its name and its icon' {
 if ($Before -eq 'none') { Set-Mine; Runs 'set up' }
 Kept 'DuoShine'
 Listing 'with DuoShine'
+
+if ($Before -eq 'none') {
+    Say '== DuoShine over one that cannot be uninstalled'
+    $new = (Get-FileHash "$at\sunshine.exe").Hash
+    Older; Runs 'DuoShine 1.0.1'; Copy-Item "$env:SystemRoot\System32\where.exe" "$at\Uninstall.exe" -Force # started as an uninstaller, it ends with an error
+    Run $Installer '/S'; Runs 'DuoShine again'; Kept 'DuoShine again'
+    Check 'it is the new one' { (Get-FileHash "$at\sunshine.exe").Hash -eq $new }
+}
 
 if ($Before -eq 'duoshine') {
     Say '== DuoShine updates itself'

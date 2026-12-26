@@ -8,6 +8,7 @@ Changes in Sunshine itself are in [Sunshine's releases](https://github.com/Lizar
 - *Check for updates*, in the panel, on the settings page and in the menu beside the clock on Windows, looks at once.
 - A choice to include prereleases.
 - **SteamOS:** if a new version doesn't start, the one before it is put back.
+- **Windows:** if the version before can't be uninstalled, an update goes on all the same, instead of waiting for a click that nobody can give.
 - Version 0.2.0 of the panel for Decky.
 - Removed Sunshine's setting `notify_pre_releases`, which had no effect.
 

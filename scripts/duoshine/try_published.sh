@@ -24,7 +24,7 @@ check "its own Gamescope came along" '[[ -x $at/gamescope/gamescope ]]'
 
 echo "== duoshine update"
 check "nothing is newer" '[[ $(update y) == *"There is nothing newer."* ]]'
-echo 0.9.0 >"$at/share/VERSION"; echo "# mine" >>"$config/sunshine.conf"
+duoshine stop; echo 0.9.0 >"$at/share/VERSION"; echo "# mine" >>"$config/sunshine.conf"
 check "from an older one it names both, and a no changes nothing" 'said=$(update n); [[ $said == *0.9.0*"$version"*"Nothing was changed."* && $(duoshine version) == 0.9.0 ]]'
 update y | tail -4
 check "a yes installs $version" '[[ $(duoshine version) == "$version" ]]'
