@@ -1,1 +1,2 @@
 # The public half of the key that releases are signed with (docs/security.md). Without one, no update is installed.
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHJZagaoJl9LbKsp+0wJd/fQgw4AWiXMCn3V6ZIxzC58 DerekDefense releases
