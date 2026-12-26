@@ -83,6 +83,16 @@ TEST(DuoShineVersionTest, ComparesNumbersAndNotWords) {
   EXPECT_FALSE(is_newer("1.1", "1.0.2"));
 }
 
+TEST(DuoShineVersionTest, VisitsOnlyGitHub) {
+  EXPECT_TRUE(may_visit("https://api.github.com/repos/DerekDefense/DuoShine/releases?per_page=30"));
+  EXPECT_TRUE(may_visit("https://github.com/DerekDefense/DuoShine/releases/download/v1.1.0/duoshine-windows-installer.exe"));
+  EXPECT_TRUE(may_visit("https://release-assets.githubusercontent.com/a/file?with=words"));
+  EXPECT_FALSE(may_visit("http://github.com/DerekDefense/DuoShine"));
+  EXPECT_FALSE(may_visit("https://example.com/duoshine-windows-installer.exe"));
+  EXPECT_FALSE(may_visit("https://github.com.example.com/"));
+  EXPECT_FALSE(may_visit("https://github.com:444/"));
+}
+
 TEST(DuoShineVersionTest, KeepsWhatChangedAndLeavesOutHowToInstall) {
   EXPECT_EQ(published("1.1.0")["body"].get<std::string>().find("Konsole") != std::string::npos, true);
   EXPECT_EQ(summary(published("1.1.0")["body"]), "What 1.1.0 brings.\n\n- One thing");

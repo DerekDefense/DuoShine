@@ -15,7 +15,7 @@ except ValueError: found = {}
 for name in sys.argv[1].split("."): found = (found or {}).get(name)
 print("" if found is None else found)' "$1"; }
 installer() { # of VERSION, on the standard output
-	local text; text=$(curl -fsL -m 60 "https://raw.githubusercontent.com/$repository/v$1/steamos/install.sh") && [[ $text == *$'\n'"VERSION=$1"$'\n'* ]] && printf '%s\n' "$text"
+	local text; text=$(curl -fs --proto =https -m 60 "https://raw.githubusercontent.com/$repository/v$1/steamos/install.sh") && [[ $text == *$'\n'"VERSION=$1"$'\n'* ]] && printf '%s\n' "$text"
 }
 
 # Desktop Mode shows notifications. In Gaming Mode the panel tells.
@@ -50,7 +50,7 @@ tell)
 		[[ -n $newest || -n $(word trouble <<<"$state") ]] || newest=$have
 	fi
 	if [[ -z $newest ]]; then # GitHub answers with the address of the newest release, which ends in its number
-		newest=$(curl -fsS -m 20 -o /dev/null -w '%{redirect_url}' "https://github.com/$repository/releases/latest"); newest=${newest##*/tag/v}
+		newest=$(curl -fsS --proto =https -m 20 -o /dev/null -w '%{redirect_url}' "https://github.com/$repository/releases/latest"); newest=${newest##*/tag/v}
 		[[ $newest =~ $number ]] || { echo "GitHub didn't say which version is the newest. Nothing was changed."; exit 1; }
 	fi
 	if [[ $have == "$newest" || $have =~ $number && $(printf '%s\n' "$have" "$newest" | sort -V | tail -1) == "$have" ]]; then

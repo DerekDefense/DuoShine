@@ -37,7 +37,7 @@ From version 1.1.0, there is one connection to the internet:
 | `api.github.com` | the list of DuoShine's versions | once a day, unless you turn it off, and when you check for updates |
 | GitHub, where the files of a release are | the new version | only after you said yes |
 
-GitHub sees your network's address and that DuoShine asks, as with a browser. Nothing about the PC, your devices or your games is sent.
+Only encrypted connections to GitHub's own addresses are possible for this. If DuoShine is sent on to any other, it stops. GitHub sees your network's address and that DuoShine asks, as with a browser. Nothing about the PC, your devices or your games is sent.
 
 ## What it stores
 

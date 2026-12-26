@@ -42,14 +42,9 @@ def end(text: str) -> tuple[str, int]:
     return (address, int(port)) if port.isdigit() and (address.count(".") == 3 or ":" in address) else (text, 0)
 
 
-# Which addresses belong to the list of versions, as the name server said when it was asked
+# Which addresses were asked for the list of versions, by the name in the first message of the encrypted connection
 VERSIONS, GITHUB = "api.github.com", "GitHub, to see if there is a new version"
-questions, github = {}, set()
-for line in lines("packets"):
-    if m := re.search(r": (\d+)\+?[^ ]* .*?\bA{1,4}\? (\S+?)\.? ", line):
-        questions[m[1]] = m[2]
-    elif (m := re.search(r": (\d+)[*|$-]* \d+/\d+/\d+ (.*)$", line)) and questions.get(m[1]) == VERSIONS:
-        github |= set(re.findall(r"\bA{1,4} ([0-9a-f:.]+)", m[2]))
+github = set(lines("versions"))
 
 
 def place(address: str) -> str:

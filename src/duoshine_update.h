@@ -35,6 +35,9 @@ namespace duoshine::update {
   /// Whether `a` is a newer number than `b`. Only plain numbers such as 1.2.0 count, and a test build, which has none, is older than all.
   bool is_newer(const std::string &a, const std::string &b);
 
+  /// Whether this is one of the addresses that GitHub's releases are at, encrypted. DuoShine visits no other, also when it is sent on to one.
+  bool may_visit(const std::string &address);
+
   /// What changed, from the text of a release page.
   std::string summary(const std::string &text);
 

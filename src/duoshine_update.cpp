@@ -85,6 +85,11 @@ namespace duoshine::update {
     return from == std::string::npos ? "" : all.substr(from, all.find_last_not_of(" \n") + 1 - from);
   }
 
+  bool may_visit(const std::string &address) {
+    static const std::regex githubs {R"(https://(api\.github\.com|github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com)/.*)", std::regex::icase};
+    return std::regex_match(address, githubs);
+  }
+
   std::optional<release_t> newest(const std::string &list, const std::string &have, bool prereleases, const std::string &name) {
     std::optional<release_t> best;
     for (auto &release : json::parse(list)) {
@@ -355,18 +360,15 @@ namespace duoshine::update {
       return running;
     }
 
-    /// Gets something from GitHub, encrypted all the way, also where it sends one on to.
+    /// Gets something from GitHub, encrypted all the way. Where GitHub sends one on to has to be GitHub's too.
     void fetch(const std::string &url, const std::function<bool(const char *, std::size_t)> &take, const std::function<void(int)> &progress = {}) {
       util::safe_ptr<CURL, curl_easy_cleanup> curl {curl_easy_init()};
       util::safe_ptr<curl_slist, curl_slist_free_all> headers {curl_slist_append(nullptr, "Accept: application/vnd.github+json, application/octet-stream")};
       if (!curl) {
         throw std::runtime_error {"The connection couldn't be prepared."};
       }
-      curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
       curl_easy_setopt(curl.get(), CURLOPT_PROTOCOLS_STR, "https");
-      curl_easy_setopt(curl.get(), CURLOPT_REDIR_PROTOCOLS_STR, "https");
-      curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 1L);
-      curl_easy_setopt(curl.get(), CURLOPT_MAXREDIRS, 5L);
+      curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 0L);
       curl_easy_setopt(curl.get(), CURLOPT_SSLVERSION, (long) CURL_SSLVERSION_TLSv1_2);
       curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "DuoShine");
       curl_easy_setopt(curl.get(), CURLOPT_HTTPHEADER, headers.get());
@@ -374,9 +376,14 @@ namespace duoshine::update {
       curl_easy_setopt(curl.get(), CURLOPT_CONNECTTIMEOUT, 20L);
       curl_easy_setopt(curl.get(), CURLOPT_LOW_SPEED_LIMIT, 1L);
       curl_easy_setopt(curl.get(), CURLOPT_LOW_SPEED_TIME, 30L);
-      curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &take);
-      curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, +[](char *data, std::size_t one, std::size_t count, void *to) -> std::size_t {
-        return (*static_cast<const std::function<bool(const char *, std::size_t)> *>(to))(data, one * count) ? one * count : 0;
+      // Only what is asked for is taken, and not the page that comes with an error or with being sent on
+      std::pair to {curl.get(), &take};
+      curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &to);
+      curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, +[](char *data, std::size_t one, std::size_t count, void *where) -> std::size_t {
+        auto &with = *static_cast<decltype(to) *>(where);
+        long status = 0;
+        curl_easy_getinfo(with.first, CURLINFO_RESPONSE_CODE, &status);
+        return status != 200 || (*with.second)(data, one * count) ? one * count : 0;
       });
       curl_easy_setopt(curl.get(), CURLOPT_NOPROGRESS, 0L);
       curl_easy_setopt(curl.get(), CURLOPT_XFERINFODATA, &progress);
@@ -386,12 +393,24 @@ namespace duoshine::update {
         }
         return stopping ? 1 : 0;
       });
-      auto result = curl_easy_perform(curl.get());
       long status = 0;
-      curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status);
-      if (result != CURLE_OK) {
-        BOOST_LOG(info) << "DuoShine: "sv << curl_easy_strerror(result);
-        throw std::runtime_error {"GitHub can't be reached. Is this PC connected to the internet?"};
+      auto address = url;
+      for (int visits = 0; visits < 6; ++visits) {
+        if (!may_visit(address)) {
+          throw std::runtime_error {"GitHub sent DuoShine on to an address that isn't GitHub's. Nothing was changed."};
+        }
+        curl_easy_setopt(curl.get(), CURLOPT_URL, address.c_str());
+        if (auto result = curl_easy_perform(curl.get()); result != CURLE_OK) {
+          BOOST_LOG(info) << "DuoShine: "sv << curl_easy_strerror(result);
+          throw std::runtime_error {"GitHub can't be reached. Is this PC connected to the internet?"};
+        }
+        curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status);
+        const char *next = nullptr;
+        curl_easy_getinfo(curl.get(), CURLINFO_REDIRECT_URL, &next);
+        if (!next) {
+          break;
+        }
+        address = next;
       }
       if (status == 403 || status == 429) {
         throw std::runtime_error {"GitHub asks to wait. It allows 60 questions an hour from one network."};

@@ -28,7 +28,7 @@ main() {
 	mkdir -p "$work/files"
 	if [[ -f $from ]]; then echo "Installing $from, unchecked, because it is a file of yours."; cp "$from" "$work/duoshine.tar.gz"; else
 		echo "Fetching DuoShine $VERSION…"
-		curl -fL --progress-bar -o "$work/duoshine.tar.gz" "$from" || { echo "DuoShine $VERSION couldn't be fetched. Nothing was changed."; exit 1; }
+		curl -fL --proto =https --progress-bar -o "$work/duoshine.tar.gz" "$from" || { echo "DuoShine $VERSION couldn't be fetched. Nothing was changed."; exit 1; }
 		echo "$SHA256  $work/duoshine.tar.gz" | sha256sum -c --quiet >/dev/null 2>&1 || { echo "What was downloaded isn't DuoShine $VERSION as it was released. Nothing was changed."; exit 1; }
 	fi
 	tar -xzf "$work/duoshine.tar.gz" -C "$work/files" 2>/dev/null || { echo "The package can't be read. Nothing was changed."; exit 1; }
