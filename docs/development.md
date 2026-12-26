@@ -71,11 +71,11 @@ Pushing to `main` doesn't change what users install. Actions are pinned to commi
 1. Update [CHANGELOG.md](../CHANGELOG.md).
 2. Run *Actions, Release* on `main`, with the new number and a short summary.
 
-The workflow builds everything from scratch and runs all tests. It writes the version and checksum into `steamos/install.sh`, lists all files in `checksums.txt`, has GitHub attest them, and puts them into a draft that only the repository's owner sees. The filled-in installer also gets a commit of its own with the version's tag, because DuoShine 1.1.0 and older look for it there. The run's summary ends with the command for the next step:
+The workflow builds everything from scratch and runs all tests. It writes the version and checksum into `steamos/install.sh`, lists all files in `checksums.txt`, has GitHub attest them, and puts them into a draft that only the repository's owner sees. The filled-in installer also gets a commit of its own with the version's tag, because DuoShine 1.1.0 and older look for it there.
 
-3. On the computer that has the key: `~/DuoSign/sign DuoShine 1.2.0 1a2b3c4`. The last word is the commit that was meant to be released. This tool is [part of DuoLoader](https://github.com/DerekDefense/DuoLoader/blob/main/docs/development.md#publishing-a-release). It checks GitHub's proof that every file was built from that commit, signs `checksums.txt` and publishes the draft.
+3. Open [DuoSign](https://github.com/DerekDefense/DuoLoader/blob/main/docs/development.md#publishing-a-release), which is part of DuoLoader, on the Mac that has the key. It shows the draft. Enter the release code, which is the beginning of the commit that was meant to be released, such as `1a2b3c4`. DuoSign checks GitHub's proof that every file was built from that commit. Then **Sign and Publish** signs `checksums.txt` and publishes the draft.
 
-Only sign a release that you expect, with a commit that you know from elsewhere than its release page. Until it is published, a number can be prepared again. After that it is used up.
+Only sign a release that you expect, with a code that you know from elsewhere than its release page. Until it is published, a number can be prepared again. After that it is used up.
 
 The key's public half is in `src_assets/common/assets/release-key.pub`, and is written in [Security](security.md#verifying-a-release). To change to another key, put both into the file, one to a line, and sign that release with the old one. If the key is lost, everyone has to install the next version by hand.
 
