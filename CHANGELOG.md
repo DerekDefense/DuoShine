@@ -2,6 +2,15 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
+## 1.2.2 (in testing)
+
+- The codec, HDR, 10-bit and 4:4:4 can be changed while a game runs, without leaving the stream. Needs DuoLight 1.1.1.
+- Fixed: a stream that was ended or changed right after it had begun kept the PC from answering for up to 10 seconds.
+- Fixed: after a start that was given up halfway, the next ones failed for up to 10 seconds.
+- Fixed: DuoShine could crash when a running stream was changed.
+- A picture that can't be made any more no longer stands still for ever: a change the PC can't do is taken back, and otherwise the stream is ended after 5 seconds so that the device can start it again.
+- Starting again within a minute is about a second quicker.
+
 ## 1.2.1 (26 December 2026)
 
 - Fixed: **SteamOS:** devices didn't find the PC by themselves, and its address had to be typed in. SteamOS keeps the service that Sunshine needs for this turned off, so DuoShine now announces the PC itself.

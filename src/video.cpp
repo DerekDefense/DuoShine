@@ -375,7 +375,7 @@ namespace video {
     avcodec_ctx_t avcodec_ctx;
     std::unique_ptr<platf::avcodec_encode_device_t> device;
 
-    std::vector<packet_raw_t::replace_t> replacements;
+    std::shared_ptr<packet_raw_t::replacements_t> replacements = std::make_shared<packet_raw_t::replacements_t>();
 
     cbs::nal_t sps;
     cbs::nal_t vps;
@@ -1565,6 +1565,7 @@ namespace video {
       }
 
       if (session.inject) {
+        auto replacements = std::make_shared<packet_raw_t::replacements_t>(*session.replacements);
         if (session.inject == 1) {
           auto h264 = cbs::make_sps_h264(ctx.get(), av_packet);
 
@@ -1575,25 +1576,21 @@ namespace video {
           sps = std::move(hevc.sps);
           vps = std::move(hevc.vps);
 
-          session.replacements.emplace_back(
-            std::string_view((char *) std::begin(vps.old), vps.old.size()),
-            std::string_view((char *) std::begin(vps._new), vps._new.size())
-          );
+          replacements->push_back({std::string((char *) std::begin(vps.old), vps.old.size()), std::string((char *) std::begin(vps._new), vps._new.size())});
         }
 
         session.inject = 0;
 
-        session.replacements.emplace_back(
-          std::string_view((char *) std::begin(sps.old), sps.old.size()),
-          std::string_view((char *) std::begin(sps._new), sps._new.size())
-        );
+        replacements->push_back({std::string((char *) std::begin(sps.old), sps.old.size()), std::string((char *) std::begin(sps._new), sps._new.size())});
+        session.replacements = std::move(replacements);  // whoever still has the old ones keeps them
       }
 
       if (av_packet && av_packet->pts == frame_nr) {
         packet->frame_timestamp = frame_timestamp;
       }
 
-      packet->replacements = &session.replacements;
+      packet->replacements = session.replacements;
+      packet->mark = session.mark;
       packet->channel_data = channel_data;
       session.last_sent = packet->frame_index();
       packets->raise(std::move(packet));
@@ -1617,6 +1614,7 @@ namespace video {
     packet->channel_data = channel_data;
     packet->after_ref_frame_invalidation = encoded_frame.after_ref_frame_invalidation;
     packet->frame_timestamp = frame_timestamp;
+    packet->mark = session.mark;
     session.last_sent = packet->frame_index();
     packets->raise(std::move(packet));
 
@@ -1636,6 +1634,7 @@ namespace video {
       auto packet = std::make_unique<packet_raw_generic>(std::move(frame), frame_nr, true);
       packet->channel_data = channel_data;
       packet->frame_timestamp = frame_timestamp;
+      packet->mark = session.mark;
       session.last_sent = frame_nr;
       packets->raise(std::move(packet));
       return 0;
@@ -2050,7 +2049,10 @@ namespace video {
     return nullptr;
   }
 
-  void encode_run(
+  void encoder_proved(bool works);  // duoshine
+
+  /// duoshine: returns false when there was no encoder or it failed, true when it only had to stop.
+  bool encode_run(
     int &frame_nr,  // Store progress of the frame number
     safe::mail_t mail,
     img_event_t images,
@@ -2066,8 +2068,9 @@ namespace video {
     auto is_hdr = colorspace_is_hdr(encode_device->colorspace);
     auto session = make_encode_session(disp.get(), encoder, config, disp->width, disp->height, std::move(encode_device));
     if (!session) {
-      return;
+      return false;
     }
+    session->mark = duoshine::mark(config);
 
     // As a workaround for NVENC hangs and to generally speed up encoder reinit,
     // we will complete the encoder teardown in a separate thread if supported.
@@ -2108,7 +2111,7 @@ namespace video {
 
     if (last_img) {
       if (session->convert(*last_img)) {
-        return;
+        return false;
       }
     } else {
       // Load a dummy image into the AVFrame to ensure we have something to encode
@@ -2117,7 +2120,7 @@ namespace video {
       // in a separate scope.
       auto dummy_img = disp->alloc_img();
       if (!dummy_img || disp->dummy_img(dummy_img.get()) || session->convert(*dummy_img)) {
-        return;
+        return false;
       }
     }
 
@@ -2165,7 +2168,7 @@ namespace video {
           frame_timestamp = img->frame_timestamp;
           if (session->convert(*img)) {
             BOOST_LOG(error) << "Could not convert image"sv;
-            return;
+            return false;
           }
           last_img = std::move(img);
         } else if (!images->running()) {
@@ -2175,7 +2178,7 @@ namespace video {
 
       if (encode(frame_nr++, *session, packets, channel_data, frame_timestamp)) {
         BOOST_LOG(error) << "Could not encode video packet"sv;
-        return;
+        return false;
       }
 
       session->request_normal_frame();
@@ -2184,6 +2187,7 @@ namespace video {
       // This is useful for KVM switch scenarios where mouse may disappear during streaming
       platf::enable_mouse_keys();
     }
+    return true;
   }
 
   input::touch_port_t make_port(platf::display_t *display, const config_t &config) {
@@ -2543,6 +2547,63 @@ namespace video {
     // Encoding takes place on this thread
     platf::adjust_thread_priority(platf::thread_priority_e::high);
 
+    // duoshine: makes this the stream's settings. The display is started again if it has to change with them.
+    auto adopt = [&](const config_t &wanted) {
+      auto before = config;
+      config = wanted;
+      {
+        auto lg = live->lock();
+        live->raw = config;
+      }
+      bool follows = false;
+      if (auto lg = ref->display_wp.lock(); auto display = ref->display_wp->lock()) {
+        follows = display->follows_client();
+      }
+      auto hdr = [](const config_t &c) {
+        return c.dynamicRange && c.wantsHdr;
+      };
+      auto pyrowave = [](const config_t &c) {
+        return c.videoFormat == pyrowave::VIDEO_FORMAT;
+      };
+      auto new_display = config.framerate != before.framerate || config.dynamicRange != before.dynamicRange || config.wantsHdr != before.wantsHdr ||
+                         (follows && (config.width != before.width || config.height != before.height || (hdr(config) && pyrowave(config) != pyrowave(before))));
+      if (new_display) {
+        last_img.reset();
+        mail::man->event<int>(mail::switch_display)->raise(-1);
+        for (int i = 0; i < 50 && !ref->reinit_event.peek(); i++) {
+          std::this_thread::sleep_for(2ms);
+        }
+      }
+      return new_display;
+    };
+    std::optional<config_t> worked;  // the settings of the last encoder that did its work
+    auto trouble_since = std::chrono::steady_clock::time_point::max();
+    // duoshine: a change that this PC can't do is taken back, so the stream goes on as it was. Without that, or when nothing works
+    // any more, it is tried for a while and then given up, which the client is told. It would wait for a picture for ever.
+    auto give_up = [&]() {
+      auto now = std::chrono::steady_clock::now();
+      if (worked && duoshine::mark(*worked) != duoshine::mark(config)) {
+        BOOST_LOG(warning) << "DuoShine: that didn't work, so the stream goes on as before"sv;
+        auto back = *worked;
+        back.width = config.width;
+        back.height = config.height;
+        back.framerate = config.framerate;
+        back.framerateX100 = config.framerateX100;
+        back.bitrate = config.bitrate;
+        worked.reset();
+        duoshine::change_failed(channel_data, back);
+        adopt(back);
+        return false;
+      }
+      trouble_since = std::min(trouble_since, now);
+      if (now - trouble_since > 5s) {
+        BOOST_LOG(error) << "DuoShine: no picture for 5 seconds, so this stream is ended"sv;
+        return true;
+      }
+      std::this_thread::sleep_for(50ms);
+      return false;
+    };
+
     while (!shutdown_event->peek() && images->running()) {
       // Wait for the main capture event when the display is being reinitialized
       if (ref->reinit_event.peek()) {
@@ -2553,22 +2614,7 @@ namespace video {
 
       // duoshine: take the newest wish. Only the encoder is made again, unless the display has to change with it.
       if (reconfigure_event->peek()) {
-        auto before = config;
-        config = *reconfigure_event->pop();
-        {
-          auto lg = live->lock();
-          live->raw = config;
-        }
-        bool follows = false;
-        if (auto lg = ref->display_wp.lock(); auto display = ref->display_wp->lock()) {
-          follows = display->follows_client();
-        }
-        if (config.framerate != before.framerate || (follows && (config.width != before.width || config.height != before.height))) {
-          last_img.reset();
-          mail::man->event<int>(mail::switch_display)->raise(-1);
-          for (int i = 0; i < 50 && !ref->reinit_event.peek(); i++) {
-            std::this_thread::sleep_for(2ms);
-          }
+        if (adopt(*reconfigure_event->pop())) {
           continue;
         }
       }
@@ -2588,7 +2634,11 @@ namespace video {
 
       auto encode_device = make_encode_device(*display, encoder, config);
       if (!encode_device) {
-        return;
+        display.reset();
+        if (give_up()) {
+          return;
+        }
+        continue;
       }
 
       // absolute mouse coordinates require that the dimensions of the screen are known
@@ -2605,7 +2655,8 @@ namespace video {
       }
       hdr_event->raise(std::move(hdr_info));
 
-      encode_run(
+      auto first_frame = frame_nr;
+      auto fine = encode_run(
         frame_nr,
         mail,
         images,
@@ -2619,6 +2670,18 @@ namespace video {
       );
       if (ref->reinit_event.peek()) {
         last_img.reset();
+      }
+      encoder_proved(fine);
+      if (fine || frame_nr > first_frame + 1) {
+        worked = config;
+        trouble_since = std::chrono::steady_clock::time_point::max();
+      }
+      if (!fine) {
+        last_img.reset();
+        display.reset();
+        if (give_up()) {
+          return;
+        }
       }
     }
   }
@@ -2891,10 +2954,37 @@ namespace video {
     return chosen_encoder != nullptr;
   }
 
+  /// duoshine: until when it can be taken for granted that the encoder works, because it has just been at work.
+  static std::atomic<std::chrono::steady_clock::time_point> proven_until {std::chrono::steady_clock::time_point::min()};
+
+  void encoder_proved(bool works) {
+    proven_until = works ? std::chrono::steady_clock::now() + 60s : std::chrono::steady_clock::time_point::min();
+  }
+
+  bool can_encode(const config_t &config) {
+    auto format = config.videoFormat;
+    if (format == pyrowave::VIDEO_FORMAT) {
+      return pyrowave::available();
+    }
+    if (format < 0 || format > 2 || (format == 1 && active_hevc_mode < 2) || (format == 2 && active_av1_mode < 2)) {
+      return false;
+    }
+    if (config.dynamicRange && (format == 0 || (format == 1 ? active_hevc_mode : active_av1_mode) != 3)) {
+      return false;
+    }
+    return !config.chromaSamplingType || last_encoder_probe_supported_yuv444_for_codec[format];
+  }
+
   int probe_encoders() {
     // duoshine: a launch and the wait for Gaming Mode may both want to look
     static std::mutex one_at_a_time;
     std::lock_guard one {one_at_a_time};
+
+    // duoshine: looking takes seconds, in which a player who only starts again waits for nothing new
+    if (chosen_encoder && std::chrono::steady_clock::now() < proven_until.load()) {
+      BOOST_LOG(info) << "DuoShine: the encoder has just been at work, so it isn't tried again"sv;
+      return 0;
+    }
 
     probing = true;
     auto probing_guard = util::fail_guard([] {

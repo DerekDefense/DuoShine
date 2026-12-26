@@ -60,10 +60,20 @@ namespace stream {
       int fps;
       int kilobits;  // everything sent, error correction and sound included
       int protection;  // percent
+      int format;  // as in video::config_t
+      bool deep;  // 10 bits
+      bool full_colour;  // 4:4:4
+      bool hdr;
     };
 
     live_t live(session_t &session);
     void change(session_t &session, const live_t &wanted);
+    /// What the encoder would be asked for.
+    video::config_t wanted_config(session_t &session, const live_t &wanted);
+    /// The codec that was asked for didn't work out, and this is what is sent instead.
+    void went_back(session_t &session, const video::config_t &now);
+    /// When it began, as a number that goes up.
+    std::uint32_t number(session_t &session);
     bool goes_to(session_t &session, const boost::asio::ip::address &address);
   }  // namespace session
 }  // namespace stream

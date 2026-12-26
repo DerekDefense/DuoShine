@@ -29,6 +29,7 @@ namespace rtsp_stream {
 
     bool host_audio;
     std::string unique_id;
+    std::string address;  // duoshine: where the request came from
     int width;
     int height;
     int fps;

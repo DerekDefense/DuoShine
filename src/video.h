@@ -224,6 +224,8 @@ namespace video {
     virtual void request_normal_frame() = 0;
 
     virtual void invalidate_ref_frames(int64_t first_frame, int64_t last_frame) = 0;
+
+    std::uint8_t mark = 0;  // duoshine: which codec its frames are in, see duoshine::mark()
   };
 
   // encoders
@@ -247,6 +249,9 @@ namespace video {
   extern encoder_t videotoolbox;
 #endif
 
+  /// duoshine: Whether this PC can encode that. Known once it has looked for encoders.
+  bool can_encode(const config_t &config);
+
   struct packet_raw_t {
     virtual ~packet_raw_t() = default;
 
@@ -258,19 +263,17 @@ namespace video {
 
     virtual size_t data_size() = 0;
 
+    // duoshine: these own their bytes and are shared with the encoder, because a packet can still wait to be sent when the
+    // encoder it came from is gone. That happens each time a running stream is changed.
     struct replace_t {
-      std::string_view old;
-      std::string_view _new;
-
-      KITTY_DEFAULT_CONSTR_MOVE(replace_t)
-
-      replace_t(std::string_view old, std::string_view _new) noexcept:
-          old {std::move(old)},
-          _new {std::move(_new)} {
-      }
+      std::string old;
+      std::string _new;
     };
 
-    std::vector<replace_t> *replacements = nullptr;
+    using replacements_t = std::vector<replace_t>;
+
+    std::shared_ptr<const replacements_t> replacements;
+    std::uint8_t mark = 0;  // duoshine
     void *channel_data = nullptr;
     bool after_ref_frame_invalidation = false;
     std::optional<std::chrono::steady_clock::time_point> frame_timestamp;

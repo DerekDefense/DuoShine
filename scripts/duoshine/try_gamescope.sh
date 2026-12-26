@@ -47,6 +47,13 @@ echo "== 40 folds in one game"
 folds=$(timeout 200 "$probe" play 127.0.0.1 game=Desktop codec=hevc speed=60 screen=1336x940 megabits=20 seconds=1 folds=40 2>&1 | tail -6); echo "$folds"
 grep -q "40 folds, 0 without" <<<"$folds" || { echo "!! folding failed"; tail -5 /tmp/sunshine.log; fine=; }
 alive "after folding"
+echo "== another codec, 16 times in one game, and starting over in haste"
+for how in "turns=pyrowave,hevc,h264 rounds=16" "codecs=pyrowave,hevc rounds=16 hasty=1.5"; do
+	said=$(timeout 90 "$probe" play 127.0.0.1 game=Desktop codec=hevc speed=60 screen=1336x940 megabits=20 seconds=1 $how 2>&1 | grep -vE '^(agreed|event)' | tail -4); echo "$said"
+	# A probe from before this could be asked just plays.
+	[[ $said != *" failed, the "* || $said == *" 0 failed, the "* ]] || { echo "!! changing the codec failed"; fine=; }
+done
+alive "after other codecs"
 if [[ -e /dev/uinput ]]; then
 	echo "== mouse and controller"; pkill ffplay; sleep 1
 	DISPLAY=:1 stdbuf -oL xev -geometry 1336x940 >/tmp/xev.log 2>&1 & sleep 2; : >/tmp/xev.log

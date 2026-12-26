@@ -25,6 +25,7 @@ namespace duoshine {
   namespace {
     std::mutex mutex;
     std::map<const void *, encoding_t> encodings;
+    std::map<const void *, std::string> failures;  // what a stream couldn't become, until the next wish
 
     const char *codec_name(int format) {
       switch (format) {
@@ -66,6 +67,20 @@ namespace duoshine {
   void encoding_ended(const void *channel) {
     std::lock_guard lock {mutex};
     encodings.erase(channel);
+    failures.erase(channel);
+  }
+
+  void change_failed(void *channel, const video::config_t &now) {
+    auto &session = *static_cast<stream::session_t *>(channel);
+    auto wanted = stream::session::live(session);
+    stream::session::went_back(session, now);
+    std::lock_guard lock {mutex};
+    auto name = wanted.format == 0 ? "H.264" : wanted.format == 1 ? "HEVC" : wanted.format == 2 ? "AV1" : "PyroWave";
+    failures.insert_or_assign(channel, "This PC can't make "s + (wanted.deep ? "10-bit " : "") + name + (wanted.full_colour ? " with 4:4:4" : "") + '.');
+  }
+
+  std::uint8_t mark(const video::config_t &config) {
+    return 0x80 | (config.videoFormat == pyrowave::VIDEO_FORMAT ? 3 : config.videoFormat & 7) | (config.chromaSamplingType == 1 ? 8 : 0) | (config.dynamicRange ? 16 : 0) | (config.dynamicRange && config.wantsHdr ? 32 : 0);
   }
 
   int picture_kilobits(int configured, int protection, int audio_channels, bool high_quality_audio) {
@@ -80,7 +95,7 @@ namespace duoshine {
 
   std::string stream_request(const boost::asio::ip::address &address, const std::string &body) {
     using nlohmann::json;
-    json answer {{"version", PROJECT_VERSION}, {"can", {"size", "speed", "bitrate", "protection"}}};
+    json answer {{"version", PROJECT_VERSION}, {"can", {"size", "speed", "bitrate", "protection", "codec"}}};
     json refused = json::object();
 
     auto session = rtsp_stream::find_session(address);
@@ -105,6 +120,30 @@ namespace duoshine {
         live.fps = number("fps", live.fps, 10, 480);
         live.kilobits = number("kilobits", live.kilobits, 500, 4'000'000);
         live.protection = number("protection", live.protection, 0, 100);
+
+        auto before = live;
+        if (wish.contains("codec")) {
+          auto name = wish.at("codec").get<std::string>();
+          for (auto format : {0, 1, 2, pyrowave::VIDEO_FORMAT}) {
+            if (name == codec_name(format)) {
+              live.format = format;
+            }
+          }
+          live.deep = wish.value("bits", live.deep ? 10 : 8) > 8;
+          live.full_colour = wish.value("fullColour", live.full_colour);
+          live.hdr = wish.value("hdr", live.hdr) && live.deep;
+          if (name != codec_name(live.format) || !video::can_encode(stream::session::wanted_config(*session, live))) {
+            refused["codec"] = "This PC can't encode that.";
+            live.format = before.format;
+            live.deep = before.deep;
+            live.full_colour = before.full_colour;
+            live.hdr = before.hdr;
+          }
+        }
+        {
+          std::lock_guard lock {mutex};
+          failures.erase(session.get());
+        }
         stream::session::change(*session, live);
       } catch (const json::exception &e) {
         refused["request"] = "Not understood.";
@@ -115,6 +154,9 @@ namespace duoshine {
     if (session) {
       auto live = stream::session::live(*session);
       std::lock_guard lock {mutex};
+      if (auto it = failures.find(session.get()); it != failures.end()) {
+        refused["codec"] = it->second;
+      }
       if (auto it = encodings.find(session.get()); it != encodings.end()) {
         auto stream = describe(it->second);
         stream["kilobits"] = live.kilobits;

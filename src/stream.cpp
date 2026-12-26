@@ -113,7 +113,7 @@ namespace stream {
     // zero padding, such as AV1 (Sunshine extension).
     boost::endian::little_uint16_at lastPayloadLen;
 
-    std::uint8_t unknown[2];
+    std::uint8_t unknown[2];  // duoshine: duoshine::mark() and its opposite, once the client has changed the codec while playing
   };
 
   static_assert(
@@ -417,9 +417,9 @@ namespace stream {
 
     // duoshine: what the client can change while playing
     std::atomic<int> protection;
+    std::atomic<bool> marks_codec {false};  // only a client that has changed the codec is told it with each frame
     std::mutex live_mutex;
     session::live_t live;
-    bool wants_hdr;
   };
 
   /**
@@ -1406,6 +1406,11 @@ namespace stream {
         frame_header.lastPayloadLen = session->config.packetsize - sizeof(NV_VIDEO_PACKET);
       }
 
+      if (packet->mark && session->marks_codec.load(std::memory_order_relaxed)) {
+        frame_header.unknown[0] = packet->mark;
+        frame_header.unknown[1] = (std::uint8_t) ~packet->mark;
+      }
+
       if (packet->frame_timestamp) {
         auto duration_to_latency = [](const std::chrono::steady_clock::duration &duration) {
           const auto duration_us = std::chrono::duration_cast<std::chrono::microseconds>(duration).count();
@@ -1901,9 +1906,19 @@ namespace stream {
     while (current_time - start_time < config::stream.ping_timeout) {
       auto delta_time = current_time - start_time;
 
-      auto msg_opt = messages->pop(config::stream.ping_timeout - delta_time);
+      // duoshine: a device can leave before it has said anything here, as when somebody changes their mind while a game starts.
+      // The next start waits for the end of this one, and with it everything else that is asked of the PC.
+      auto msg_opt = messages->pop(std::min<std::chrono::milliseconds>(50ms, std::chrono::duration_cast<std::chrono::milliseconds>(config::stream.ping_timeout - delta_time) + 1ms));
       if (!msg_opt) {
-        break;
+        if (session->shutdown_event->peek()) {
+          BOOST_LOG(debug) << "The device left before it was ready"sv;
+          return -1;
+        }
+        if (!messages->running()) {
+          break;
+        }
+        current_time = std::chrono::steady_clock::now();
+        continue;
       }
 
       TUPLE_2D_REF(recv_peer, msg, *msg_opt);
@@ -2090,8 +2105,7 @@ namespace stream {
 
       session->config = config;
       session->protection = config::stream.fec_percentage;
-      session->wants_hdr = launch_session.enable_hdr;
-      session->live = {config.monitor.width, config.monitor.height, config.monitor.framerate, config.configuredKilobits, config::stream.fec_percentage};
+      session->live = {config.monitor.width, config.monitor.height, config.monitor.framerate, config.configuredKilobits, config::stream.fec_percentage, config.monitor.videoFormat, config.monitor.dynamicRange != 0, config.monitor.chromaSamplingType == 1, config.monitor.wantsHdr && config.monitor.dynamicRange};
 
       session->control.connect_data = launch_session.control_connect_data;
       session->control.feedback_queue = mail->queue<platf::gamepad_feedback_msg_t>(mail::gamepad_feedback);
@@ -2161,12 +2175,19 @@ namespace stream {
       return session.live;
     }
 
-    void change(session_t &session, const live_t &wanted) {
-      std::lock_guard lock {session.live_mutex};
-      auto before = session.live;
-      session.live = wanted;
-      session.protection = wanted.protection;
+    std::uint32_t number(session_t &session) {
+      return session.launch_session_id;
+    }
 
+    void went_back(session_t &session, const video::config_t &now) {
+      std::lock_guard lock {session.live_mutex};
+      session.live.format = now.videoFormat;
+      session.live.deep = now.dynamicRange;
+      session.live.full_colour = now.chromaSamplingType == 1;
+      session.live.hdr = now.wantsHdr && now.dynamicRange;
+    }
+
+    video::config_t wanted_config(session_t &session, const live_t &wanted) {
       auto config = session.config.monitor;
       config.width = wanted.width;
       config.height = wanted.height;
@@ -2175,18 +2196,41 @@ namespace stream {
       }
       config.framerate = wanted.fps;
       config.bitrate = duoshine::picture_kilobits(wanted.kilobits, wanted.protection, session.config.audio.channels, session.config.audio.flags[audio::config_t::HIGH_QUALITY]);
+      if (wanted.hdr != (config.wantsHdr && config.dynamicRange)) {
+        // As a client says it when it begins with or without HDR: BT.2020 or BT.709
+        config.encoderCscMode = (wanted.hdr ? 2 : 1) << 1 | (config.encoderCscMode & 1);
+        config.wantsHdr = wanted.hdr;
+      }
+      config.videoFormat = wanted.format;
+      config.dynamicRange = wanted.deep;
+      config.chromaSamplingType = wanted.full_colour;
+      return config;
+    }
+
+    void change(session_t &session, const live_t &wanted) {
+      std::lock_guard lock {session.live_mutex};
+      auto before = session.live;
+      session.live = wanted;
+      session.protection = wanted.protection;
+
+      auto config = wanted_config(session, wanted);
+      auto new_codec = before.format != wanted.format || before.deep != wanted.deep || before.full_colour != wanted.full_colour || before.hdr != wanted.hdr;
+      if (new_codec) {
+        session.marks_codec = true;
+        BOOST_LOG(info) << "DuoShine: codec "sv << before.format << " becomes "sv << wanted.format << (wanted.deep ? ", 10-bit"sv : ", 8-bit"sv) << (wanted.full_colour ? ", 4:4:4"sv : ", 4:2:0"sv) << (wanted.hdr ? ", HDR"sv : ", SDR"sv);
+      }
       BOOST_LOG(info) << "DuoShine: "sv << before.width << 'x' << before.height << '@' << before.fps << ' ' << before.kilobits << " Kbps becomes "sv
                       << wanted.width << 'x' << wanted.height << '@' << wanted.fps << ' ' << wanted.kilobits << " Kbps, "sv << wanted.protection << "% protection"sv;
-      if (before.width != wanted.width || before.height != wanted.height || before.fps != wanted.fps || before.kilobits != wanted.kilobits || before.protection != wanted.protection) {
+      if (before.width != wanted.width || before.height != wanted.height || before.fps != wanted.fps || before.kilobits != wanted.kilobits || before.protection != wanted.protection || new_codec) {
         session.mail->event<video::config_t>(mail::reconfigure)->raise(config);
-        if (config::video.dd.configuration_option != config::video_t::dd_t::config_option_e::disabled && (before.width != wanted.width || before.height != wanted.height || before.fps != wanted.fps)) {
+        if (config::video.dd.configuration_option != config::video_t::dd_t::config_option_e::disabled && (before.width != wanted.width || before.height != wanted.height || before.fps != wanted.fps || before.hdr != wanted.hdr)) {
           // On Windows the display itself takes the client's size and speed. Capture starts again by itself when it does.
           rtsp_stream::launch_session_t wish {};
           wish.width = wanted.width;
           wish.height = wanted.height;
           wish.fps = wanted.fps;
           wish.enable_sops = true;
-          wish.enable_hdr = session.wants_hdr;
+          wish.enable_hdr = wanted.hdr;
           display_device::configure_display(config::video, wish);
         }
       }

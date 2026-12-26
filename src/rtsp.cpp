@@ -499,8 +499,13 @@ namespace rtsp_stream {
      */
     void session_raise(std::shared_ptr<launch_session_t> launch_session) {
       // If a launch event is still pending, don't overwrite it.
-      if (launch_event.view(0s)) {
-        return;
+      // duoshine: unless it is the same device that asks again. Then it has given up what it asked for before, and with the
+      // key of that nothing it says would be understood until the time for it had run out.
+      if (auto pending = launch_event.view(0s)) {
+        if (pending->address != launch_session->address) {
+          return;
+        }
+        BOOST_LOG(info) << "DuoShine: the device starts again before its last start was through"sv;
       }
 
       // Raise the new launch session to prepare for the RTSP handshake
@@ -572,13 +577,15 @@ namespace rtsp_stream {
 
     // duoshine
     std::shared_ptr<stream::session_t> find(const boost::asio::ip::address &address) {
+      // The newest, as one that was cut off lives on until its time runs out.
       auto lg = _session_slots.lock();
+      std::shared_ptr<stream::session_t> newest;
       for (auto &slot : *_session_slots) {
-        if (stream::session::state(*slot) == stream::session::state_e::RUNNING && stream::session::goes_to(*slot, address)) {
-          return slot;
+        if (stream::session::state(*slot) == stream::session::state_e::RUNNING && stream::session::goes_to(*slot, address) && (!newest || stream::session::number(*slot) > stream::session::number(*newest))) {
+          newest = slot;
         }
       }
-      return nullptr;
+      return newest;
     }
 
     /**
