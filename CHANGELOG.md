@@ -2,7 +2,7 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
-## Unreleased
+## 1.2.1 (26 December 2026)
 
 - Fixed: **SteamOS:** devices didn't find the PC by themselves, and its address had to be typed in. SteamOS keeps the service that Sunshine needs for this turned off, so DuoShine now announces the PC itself.
 
