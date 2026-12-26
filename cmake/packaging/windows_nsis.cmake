@@ -69,9 +69,17 @@ set(CPACK_NSIS_DELETE_ICONS_EXTRA
 set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL "ON")
 
 # duoshine: if the one before can't be uninstalled, CMake's installer says so and waits for a click. When DuoShine updates itself, nobody
-# sees that, and the PC would be left with neither. So a silent installer goes on instead, and puts its files over the old ones.
+# sees that, and the PC would be left with neither. So a silent installer stops what still runs, and puts its files over the old ones.
 file(READ "${CMAKE_ROOT}/Modules/Internal/CPack/NSIS.template.in" nsis_template)
-string(REPLACE "uninst_failed:\n" "uninst_failed:\n  IfSilent inst\n" nsis_changed "${nsis_template}")
+string(REPLACE "uninst_failed:\n" "uninst_failed:
+  IfSilent 0 uninst_failed_seen
+  nsExec::Exec 'net stop SunshineService'
+  Pop $2
+  nsExec::Exec 'taskkill /f /im sunshine.exe'
+  Pop $2
+  Goto inst
+uninst_failed_seen:
+" nsis_changed "${nsis_template}")
 if(nsis_changed STREQUAL nsis_template)
     message(FATAL_ERROR "CMake's NSIS.template.in has changed. See cmake/packaging/windows_nsis.cmake")
 endif()

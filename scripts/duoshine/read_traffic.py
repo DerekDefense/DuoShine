@@ -89,7 +89,8 @@ for line in lines("packets"):
         seen_proof += out and remote != me and not remote.startswith("127.")
         continue
     for kind, name in re.findall(r"\b([A-Z]{1,6})(?: \(Q[MU]\))?\? (\S+?)\.? ", what + " "):
-        asked[(name, kind, place(remote))] += 1
+        # Avahi's search also goes to the PC itself
+        asked[(name, kind, "the search on the local network" if 5353 in (sport, dport) else place(remote))] += 1
     # An announcement to everyone on the network that merely came in is no conversation. Anything sent, or meant for this PC, is.
     where = NAMES if port == 53 and place(remote) not in ("itself", "the device") else HEARD if not out and place(remote) not in ("itself", "the device") and place(target) == "the search on the local network" else place(remote)
     if len(raw[where]) < 6:

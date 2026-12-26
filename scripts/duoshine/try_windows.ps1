@@ -109,8 +109,10 @@ Listing 'with DuoShine'
 
 if ($Before -eq 'none') {
     Say '== DuoShine over one that cannot be uninstalled'
-    Copy-Item "$env:SystemRoot\System32\where.exe" "$at\Uninstall.exe" -Force # started as an uninstaller, it ends with an error
+    $new = (Get-FileHash "$at\sunshine.exe").Hash
+    Older; Runs 'DuoShine 1.0.1'; Copy-Item "$env:SystemRoot\System32\where.exe" "$at\Uninstall.exe" -Force # started as an uninstaller, it ends with an error
     Run $Installer '/S'; Runs 'DuoShine again'; Kept 'DuoShine again'
+    Check 'it is the new one' { (Get-FileHash "$at\sunshine.exe").Hash -eq $new }
 }
 
 if ($Before -eq 'duoshine') {
