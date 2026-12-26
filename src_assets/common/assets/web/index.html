@@ -52,12 +52,7 @@
     </div>
 
     <!-- Version -->
-    <div class="card my-4">
-      <div class="card-body" v-if="version">
-        <h2>Version {{version.version}}</h2>
-        <!-- duoshine: nothing is asked of the internet here. `duoshine update` says what is new, and Sunshine's releases aren't DuoShine's. -->
-      </div>
-    </div>
+    <update-card v-if="version" :version="version.version"></update-card>
 
     <!-- Resources -->
     <div class="my-4">
@@ -72,6 +67,7 @@
   import Navbar from './Navbar.vue'
   import ResourceCard from './ResourceCard.vue'
   import SunshineVersion from './sunshine_version'
+  import UpdateCard from './UpdateCard.vue'
   import {
     AlertTriangle,
     FileText,
@@ -83,6 +79,7 @@
     components: {
       Navbar,
       ResourceCard,
+      UpdateCard,
       AlertTriangle,
       FileText,
       Wrench

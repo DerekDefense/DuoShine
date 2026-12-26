@@ -239,29 +239,6 @@ editing the `conf` file in a text editor. Use the examples as reference.
     </tr>
 </table>
 
-### notify_pre_releases
-
-<table>
-    <tr>
-        <td>Description</td>
-        <td colspan="2">
-            Whether to be notified of new pre-release versions of Sunshine.
-        </td>
-    </tr>
-    <tr>
-        <td>Default</td>
-        <td colspan="2">@code{}
-            disabled
-            @endcode</td>
-    </tr>
-    <tr>
-        <td>Example</td>
-        <td colspan="2">@code{}
-            notify_pre_releases = disabled
-            @endcode</td>
-    </tr>
-</table>
-
 ### system_tray
 
 <table>

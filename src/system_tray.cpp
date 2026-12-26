@@ -33,6 +33,7 @@
   #include <chrono>
   #include <csignal>
   #include <format>
+  #include <mutex>
   #include <string>
   #include <thread>
 
@@ -44,6 +45,7 @@
   // local includes
   #include "confighttp.h"
   #include "display_device.h"
+  #include "duoshine_update.h"
   #include "logging.h"
   #include "platform/common.h"
   #include "process.h"
@@ -99,6 +101,10 @@ namespace system_tray {
     lifetime::exit_sunshine(0, true);
   }
 
+  void tray_check_for_updates_cb([[maybe_unused]] struct tray_menu *item) {
+    duoshine::update::check_from_tray();
+  }
+
   // Tray menu
   static struct tray tray = {
     .icon = TRAY_ICON,
@@ -119,6 +125,7 @@ namespace system_tray {
         {.text = "-"},
   // Currently display device settings are only supported on Windows
   #ifdef _WIN32
+        {.text = "Check for Updates", .cb = tray_check_for_updates_cb},
         {.text = "Reset Display Device Config", .cb = tray_reset_display_device_config_cb},
   #endif
         {.text = "Restart", .cb = tray_restart_cb},
@@ -364,6 +371,29 @@ namespace system_tray {
     tray.notification_cb = []() {
       launch_ui("/pin");
     };
+    tray_update(&tray);
+  }
+
+  void update_tray_message(std::string title, std::string text, void (*clicked)()) {
+    if (!tray_initialized) {
+      return;
+    }
+
+    static std::mutex mutex;
+    static std::string shown_title;
+    static std::string shown_text;
+    std::lock_guard lock {mutex};
+    tray.notification_title = nullptr;
+    tray.notification_text = nullptr;
+    tray.notification_cb = nullptr;
+    tray.notification_icon = nullptr;
+    tray_update(&tray);
+    shown_title = std::move(title);
+    shown_text = std::move(text);
+    tray.notification_title = shown_title.c_str();
+    tray.notification_text = shown_text.c_str();
+    tray.notification_icon = TRAY_ICON;
+    tray.notification_cb = clicked;
     tray_update(&tray);
   }
 

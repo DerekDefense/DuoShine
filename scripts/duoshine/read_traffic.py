@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Who talked to the pretend gaming PC, and whom did it talk to? Reads what record_traffic.sh recorded.   read_traffic.py FOLDER
 
-Ends with 1 if anything went elsewhere than to the device, the PC itself and the search on the local network, or if the
-recording can't be relied on.
+Ends with 1 if anything went elsewhere than to the device, the PC itself, the search on the local network and, once a day,
+GitHub's list of DuoShine's versions, or if the recording can't be relied on.
 """
 import collections
 import os
@@ -42,7 +42,19 @@ def end(text: str) -> tuple[str, int]:
     return (address, int(port)) if port.isdigit() and (address.count(".") == 3 or ":" in address) else (text, 0)
 
 
+# Which addresses belong to the list of versions, as the name server said when it was asked
+VERSIONS, GITHUB = "api.github.com", "GitHub, to see if there is a new version"
+questions, github = {}, set()
+for line in lines("packets"):
+    if m := re.search(r": (\d+)\+?[^ ]* .*?\bA{1,4}\? (\S+?)\.? ", line):
+        questions[m[1]] = m[2]
+    elif (m := re.search(r": (\d+)[*|$-]* \d+/\d+/\d+ (.*)$", line)) and questions.get(m[1]) == VERSIONS:
+        github |= set(re.findall(r"\bA{1,4} ([0-9a-f:.]+)", m[2]))
+
+
 def place(address: str) -> str:
+    if address in github:
+        return GITHUB
     if address in ("127.0.0.1", "::1", me) or address.startswith("127."):
         return "itself"
     if address in who:
@@ -57,7 +69,8 @@ def amount(n: int) -> str:
 
 
 USES = {47984: "games, start, stop, changes, encrypted", 47989: "says what it is, and pairs", 47990: "settings page and the `duoshine` command", 48010: "agrees on picture and sound", 47998: "picture", 47999: "control and controller",
-        48000: "sound", 5353: "says that a gaming PC is here", 53: "asks for an address"}
+        48000: "sound", 443: "the list of versions, encrypted", 5353: "says that a gaming PC is here", 53: "asks for an address"}
+NAMES = "the network's name server"
 HEARD = "heard by everyone on the network, not answered"
 raw = collections.defaultdict(list)
 flows, asked, total, unread, seen_proof = {}, collections.Counter(), 0, collections.Counter(), 0
@@ -83,7 +96,7 @@ for line in lines("packets"):
     for kind, name in re.findall(r"\b([A-Z]{1,6})(?: \(Q[MU]\))?\? (\S+?)\.? ", what + " "):
         asked[(name, kind, place(remote))] += 1
     # An announcement to everyone on the network that merely came in is no conversation. Anything sent, or meant for this PC, is.
-    where = HEARD if not out and place(remote) not in ("itself", "the device") and place(target) == "the search on the local network" else place(remote)
+    where = NAMES if port == 53 and place(remote) not in ("itself", "the device") else HEARD if not out and place(remote) not in ("itself", "the device") and place(target) == "the search on the local network" else place(remote)
     if len(raw[where]) < 6:
         raw[where].append(line[:200])
     f = flows.setdefault((where, proto, service, program), dict(out=0, back=0, parts=[]))
@@ -91,7 +104,13 @@ for line in lines("packets"):
     if now not in f["parts"]:
         f["parts"].append(now)
 
-problems = [f"{program} on the PC reached {where}, {proto} port {port}, during: {', '.join(f['parts'])}" for (where, proto, port, program), f in flows.items() if where not in ("itself", "the device", "the search on the local network", HEARD)]
+problems = [f"{program} on the PC reached {where}, {proto} port {port}, during: {', '.join(f['parts'])}" for (where, proto, port, program), f in flows.items() if where not in ("itself", "the device", "the search on the local network", NAMES, HEARD) and not (where == GITHUB and program in ("sunshine", "duoshine::updat", "?"))]
+problems += [f"{name} was looked up, {n} times" for (name, _, where), n in asked.items() if where != "the search on the local network" and name != VERSIONS]
+looks = sum(f["out"] + f["back"] for (where, *_), f in flows.items() if where == GITHUB)
+if not looks:
+    problems.append("DuoShine's daily look for a new version isn't in the recording.")
+elif looks > 1_000_000:
+    problems.append(f"Looking for a new version took {amount(looks)}.")
 if not seen_proof:
     problems.append("The web page opened on purpose isn't in the recording, so the recording can't be relied on.")
 if not any(where == "the device" and port == 47998 for where, _, port, _ in flows):
@@ -101,7 +120,7 @@ if not dropped or int(dropped[1]):
     problems.append(f"The recorder missed {dropped[1] if dropped else 'an unknown number of'} packets.")
 
 text = ["## DuoShine in Gaming Mode: whom did it talk to?", "",
-        "**Only the device, itself, and the search on the local network.**" if not problems else "**This recording doesn't pass:**\n\n" + "\n".join(f"- {p}" for p in problems), "",
+        "**Only the device, itself, the search on the local network, and GitHub once, to see if there is a new version.**" if not problems else "**This recording doesn't pass:**\n\n" + "\n".join(f"- {p}" for p in problems), "",
         f"Everything the pretend gaming PC sent and received was recorded for {(parts[-1][0] - parts[0][0]) / 60:.0f} minutes, {total:,} packets.", "",
         "| With whom | For what | Port on the PC | Program | Sent | Received | When |", "| --- | --- | --- | --- | --- | --- | --- |"]
 for (where, proto, port, program), f in sorted(flows.items(), key=lambda x: (x[0][0] != "the device", x[0][0] == "itself", x[0][0], x[0][2])):

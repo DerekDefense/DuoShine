@@ -3,10 +3,14 @@ import asyncio
 import json
 import os
 import pathlib
+import re
+import zipfile
 
 import decky
 
-COMMAND = pathlib.Path(decky.DECKY_USER_HOME) / ".local/share/duoshine/bin/duoshine"
+HOME = pathlib.Path(decky.DECKY_USER_HOME)
+COMMAND = HOME / ".local/share/duoshine/bin/duoshine"
+PANEL = HOME / ".local/share/duoshine/share/DuoShine-decky.zip"  # the panel that came with the installed DuoShine
 
 
 async def duoshine(*words: str, patience: float = 12) -> str:
@@ -23,6 +27,19 @@ async def duoshine(*words: str, patience: float = 12) -> str:
     return out.decode(errors="replace").strip()
 
 
+def newer_panel() -> str:
+    """The number of the panel that came with DuoShine, if it is newer than this one. Decky installs it, since a panel can't change itself."""
+    def number(package: str) -> list[int]:
+        return [int(part) for part in json.loads(package)["version"].split(".")]
+    try:
+        with zipfile.ZipFile(PANEL) as package:
+            there = number(package.read("DuoShine/package.json").decode())
+        here = number((pathlib.Path(__file__).parent / "package.json").read_text())
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+        return ""
+    return ".".join(map(str, there)) if there > here else ""
+
+
 class Plugin:
     async def state(self) -> dict:
         if not COMMAND.exists():
@@ -34,6 +51,16 @@ class Plugin:
         config = pathlib.Path(decky.DECKY_USER_HOME) / ".config/duoshine"
         return {"installed": True, "running": status.get("running", True) and "error" not in status, "address": await duoshine("address"),
                 "games": not (config / "no-games").exists(), "streams": status.get("streams", []), "pyrowave": status.get("pyrowave", False), "version": status.get("version", ""), "screen": await duoshine("screen", "state")}
+
+    async def update(self, word: str = "state", what: str = "") -> dict:
+        """What DuoShine knows about new versions, after doing what the word says: check, install, skip, seen, automatic or prereleases."""
+        if word not in ("state", "check", "install", "skip", "seen", "automatic", "prereleases") or not re.fullmatch(r"[0-9.]*|on|off", what):
+            return {}
+        try:
+            answer = json.loads(await duoshine("update", word, *([what] if what else [])) or "{}")
+        except ValueError:
+            return {}
+        return {} if "error" in answer or "version" not in answer else {**answer, "panel": newer_panel()}
 
     async def waiting(self) -> list:
         """Who is asking to be let in: id, name and address."""

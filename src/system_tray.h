@@ -92,6 +92,20 @@ namespace system_tray {
   void update_tray_require_pin();
 
   /**
+   * @brief duoshine: Shows a notification about DuoShine itself, such as a new version.
+   * @param title What it is about
+   * @param text The rest
+   * @param clicked What a click on it does (may be `nullptr`)
+   */
+  void update_tray_message(std::string title, std::string text, void (*clicked)() = nullptr);
+
+  /**
+   * @brief duoshine: Callback for "Check for Updates" in the system tray.
+   * @param item The tray menu item.
+   */
+  void tray_check_for_updates_cb([[maybe_unused]] struct tray_menu *item);
+
+  /**
    * @brief Initializes and runs the system tray in a separate thread.
    * @return 0 if initialization was successful, non-zero otherwise.
    */

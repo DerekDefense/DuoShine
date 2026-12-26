@@ -20,6 +20,9 @@ namespace platf {
 
   int64_t qpc_counter();
 
+  /// Whether this runs as DuoShine's service does, and not as somebody's program.
+  bool is_running_as_system();
+
   std::chrono::nanoseconds qpc_time_difference(int64_t performance_counter1, int64_t performance_counter2);
 
   /**

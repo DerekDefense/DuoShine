@@ -22,6 +22,7 @@
 // local includes
 #include "confighttp.h"
 #include "display_device.h"
+#include "duoshine_update.h"
 #include "entry_handler.h"
 #include "globals.h"
 #include "httpcommon.h"
@@ -475,7 +476,10 @@ int main(int argc, char *argv[]) {
 #endif
   }
 
+  auto update_guard = duoshine::update::start();  // duoshine: looks for a new version once a day
+
   mainThreadLoop(shutdown_event);
+  update_guard.reset();
 
   httpThread.join();
   configThread.join();

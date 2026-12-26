@@ -1,9 +1,14 @@
 import { callable, definePlugin, toaster } from "@decky/api";
-import { ButtonItem, ConfirmModal, DialogButton, Field, Focusable, PanelSection, PanelSectionRow, ToggleField, showModal, staticClasses } from "@decky/ui";
+import { ButtonItem, ConfirmModal, DialogButton, Field, Focusable, Navigation, PanelSection, PanelSectionRow, QuickAccessTab, ToggleField, showModal, staticClasses } from "@decky/ui";
 import { FC, useEffect, useState } from "react";
 
 type Stream = { width: number; height: number; fps: number; kilobits: number; codec: string; encoder: string; hdr: boolean; bits: number; fullColour: boolean };
 type Waiting = { id: string; name: string; address: string };
+type Update = {
+  version?: string; automatic?: boolean; prereleases?: boolean; checking?: boolean; checked?: number; streaming?: boolean; canInstall?: boolean; panel?: string;
+  available?: { version: string; prerelease: boolean; notes: string; skipped: boolean } | null;
+  installing?: { version: string }; trouble?: string; refused?: string; failed?: string; cameFrom?: string;
+};
 type State = { installed: boolean; running?: boolean; address?: string; games?: boolean; streams?: Stream[]; pyrowave?: boolean; version?: string; screen?: string };
 
 const getState = callable<[], State>("state");
@@ -14,6 +19,8 @@ const restart = callable<[], void>("restart");
 const showGames = callable<[boolean], void>("show_games");
 
 const ownScreen = callable<[boolean], string>("own_screen");
+/** What DuoShine knows about new versions, after doing what the word says. */
+const update = callable<[string, string], Update>("update");
 
 const codecs: Record<string, string> = { h264: "H.264", hevc: "HEVC", av1: "AV1", pyrowave: "PyroWave" };
 
@@ -78,9 +85,111 @@ const Pairing: FC<{ done: () => void }> = ({ done }) => {
   );
 };
 
+/** Notes from a release page, as plain text. */
+const plain = (notes: string) => notes.replace(/^[-*] /gm, "• ").replace(/^#+ |[*`]/gm, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
+
+/** Whether there is a newer DuoShine. */
+const useUpdates = () => {
+  const [state, setState] = useState<Update>({});
+  const [installing, setInstalling] = useState<string>();
+
+  useEffect(() => {
+    const look = async () => {
+      const now = await update("state", "");
+      if (now.version) setState(now);
+      if (now.failed || (now.version && now.version === installing)) setInstalling(undefined);
+    };
+    look();
+    const clock = setInterval(look, installing || state.checking ? 1500 : 5000);
+    return () => clearInterval(clock);
+  }, [installing, state.checking]);
+
+  const ask = async (word: string, what = "") => {
+    if (word === "automatic" || word === "prereleases") setState({ ...state, [word]: what === "on" });
+    const now = await update(word, what);
+    if (now.version) setState(now);
+    if (now.refused) toaster.toast({ title: "DuoShine", body: now.refused });
+    if (word === "install" && now.version && !now.refused) setInstalling(what);
+  };
+  return { state, installing: installing ?? state.installing?.version, ask };
+};
+type Updates = ReturnType<typeof useUpdates>;
+
+/** At the top of the panel, and only while there is something to say. Nothing is installed without a yes. */
+const NewVersion: FC<Updates> = ({ state, installing, ask }) => {
+  const offer = state.available;
+  if (installing)
+    return <PanelSection title="Update"><PanelSectionRow><Field label={`Installing ${installing}…`} description="DuoShine restarts by itself. This takes about a minute." /></PanelSectionRow></PanelSection>;
+  if (!state.failed && (!offer || offer.skipped)) return null;
+  const askToInstall = () => offer && showModal(
+    <ConfirmModal
+      strTitle={`Update to DuoShine ${offer.version}?`}
+      strDescription={<div style={{ whiteSpace: "pre-line" }}>{`${offer.notes ? plain(offer.notes) + "\n\n" : ""}DuoShine restarts. Your settings and paired devices stay.`}</div>}
+      strOKButtonText="Update"
+      onOK={() => ask("install", offer.version)} />,
+  );
+  return (
+    <PanelSection title="Update">
+      {state.failed && <PanelSectionRow><Field label="The update didn’t work" description={state.failed} /></PanelSectionRow>}
+      {offer && !offer.skipped && (
+        <>
+          <PanelSectionRow>
+            <Field label={`DuoShine ${offer.version} is available`} description={`You have ${state.version}.${offer.prerelease ? " The new one is a prerelease." : ""}${state.streaming ? " You can update when nothing is streaming." : ""}`} />
+          </PanelSectionRow>
+          {state.canInstall && <PanelSectionRow><ButtonItem layout="below" disabled={state.streaming} onClick={askToInstall}>Update…</ButtonItem></PanelSectionRow>}
+          <PanelSectionRow><ButtonItem layout="below" onClick={() => ask("skip", offer.version)}>Skip this version</ButtonItem></PanelSectionRow>
+        </>
+      )}
+    </PanelSection>
+  );
+};
+
+/** At the end of the panel: look now, and the choices. */
+const UpdateSettings: FC<Updates> = ({ state, installing, ask }) => {
+  const offer = state.available;
+  if (installing || !state.version) return null;
+  return (
+    <PanelSection title={`Version ${state.version}`}>
+      {state.panel && <PanelSectionRow><Field label={`This panel can be updated to ${state.panel}`} description="In Decky’s settings, under Developer: Install Plugin from ZIP File, then .local/share/duoshine/share/DuoShine-decky.zip" /></PanelSectionRow>}
+      <PanelSectionRow>
+        <ButtonItem layout="below" disabled={state.checking} onClick={() => ask("check")}
+          description={state.trouble ?? (offer?.skipped ? `You skipped ${offer.version}.` : offer ? `${offer.version} is available.` : state.checked ? "This is the newest version." : undefined)}>
+          {state.checking ? "Checking…" : "Check for updates"}
+        </ButtonItem>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <ToggleField label="Look once a day" description="And tell you. Nothing is installed by itself" checked={!!state.automatic} onChange={(on) => ask("automatic", on ? "on" : "off")} />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <ToggleField label="Include prereleases" description="Early versions, for trying out" checked={!!state.prereleases} onChange={(on) => ask("prereleases", on ? "on" : "off")} />
+      </PanelSectionRow>
+    </PanelSection>
+  );
+};
+
+/** Tells about a new version once, wherever one is in Gaming Mode, but not while a device is streaming. A press opens the panel. */
+const watchForUpdates = () => {
+  const told = "duoshine-update-told";
+  const open = () => Navigation.OpenQuickAccessMenu(QuickAccessTab.Decky);
+  const look = async () => {
+    const now = await update("state", "").catch((): Update => ({}));
+    if (now.cameFrom) {
+      toaster.toast({ title: `DuoShine is now ${now.version}`, body: now.panel ? "This panel has a new version too. Press to see how." : `It was ${now.cameFrom} before.`, onClick: open });
+      await update("seen", "");
+    }
+    if (!now.available || now.available.skipped || !now.automatic || now.streaming || now.installing || localStorage.getItem(told) === now.available.version) return;
+    localStorage.setItem(told, now.available.version);
+    toaster.toast({ title: `DuoShine ${now.available.version} is available`, body: "Press here to update in Decky’s DuoShine panel.", duration: 12000, onClick: open });
+  };
+  const first = setTimeout(look, 30000);
+  const clock = setInterval(look, 120000);
+  return () => { clearTimeout(first); clearInterval(clock); };
+};
+
 const Panel: FC = () => {
   const [state, setState] = useState<State>();
   const [pairing, setPairing] = useState(false);
+  const updates = useUpdates();
   const refresh = async () => setState(await getState());
 
   useEffect(() => {
@@ -99,6 +208,7 @@ const Panel: FC = () => {
 
   return (
     <>
+      {(state.running || updates.installing) && <NewVersion {...updates} />}
       <PanelSection title={state.streams?.length ? "Playing now" : state.running ? "Ready" : "Off"}>
         {state.streams?.map((s, i) => (
           <PanelSectionRow key={i}>
@@ -136,6 +246,7 @@ const Panel: FC = () => {
           <PanelSectionRow><ButtonItem layout="below" onClick={async () => { await restart(); refresh(); }}>Restart DuoShine</ButtonItem></PanelSectionRow>
         </PanelSection>
       )}
+      {state.running && <UpdateSettings {...updates} />}
     </>
   );
 };
@@ -159,4 +270,7 @@ const Icon: FC = () => (
   <svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor"><path d="M3 7.5 11 5v14l-8-2.500zM13 5l8 2.500v9L13 19z" /></svg>
 );
 
-export default definePlugin(() => ({ name: "DuoShine", titleView: <div className={staticClasses.Title}>DuoShine</div>, content: <Panel />, icon: <Icon /> }));
+export default definePlugin(() => {
+  const stop = watchForUpdates();
+  return { name: "DuoShine", titleView: <div className={staticClasses.Title}>DuoShine</div>, content: <Panel />, icon: <Icon />, onDismount: stop };
+});

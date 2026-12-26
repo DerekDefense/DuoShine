@@ -34,14 +34,36 @@ main() {
 	tar -xzf "$work/duoshine.tar.gz" -C "$work/files" 2>/dev/null || { echo "The package can't be read. Nothing was changed."; exit 1; }
 	[[ -x $work/files/bin/sunshine && -x $work/files/bin/duoshine ]] || { echo "The package isn't complete. Nothing was changed."; exit 1; }
 
+	local running=; ! systemctl --user is-active --quiet duoshine.service || running=1
 	systemctl --user stop duoshine.service 2>/dev/null || true
-	mkdir -p "$to" "$config/sunshine" "$HOME/.config/systemd/user" "$HOME/.local/bin"
+	mkdir -p "$to" "$work/old" "$config/sunshine" "$HOME/.config/systemd/user" "$HOME/.local/bin"
 	chmod 700 "$config"
 	local part
 	for part in bin spare share gamescope; do # whole folders are swapped, so no file of an old version is left among the new
-		[[ ! -d $to/$part ]] || rm -rf "${HOME:?}/.local/share/duoshine/${part:?}"
+		[[ ! -d $to/$part ]] || mv "$to/$part" "$work/old/$part"
 		[[ ! -d $work/files/$part ]] || mv "$work/files/$part" "$to/$part"
 	done
+	if [[ ! -f $config/sunshine.conf ]]; then
+		printf '%s\n' "sunshine_name = $(uname -n)" 'capture = gamescope' 'upnp = disabled' 'origin_web_ui_allowed = pc' >"$config/sunshine.conf"
+	fi
+	"$to/bin/duoshine" link
+	local said
+	if ! said=$(cd "$to" && CONFIGURATION_DIRECTORY=$config LD_LIBRARY_PATH=$to/lib "$to/bin/sunshine" "$config/sunshine.conf" --version 2>&1); then
+		tail -5 <<<"$said"
+		if [[ -x $work/old/bin/duoshine ]]; then # the old one goes back as it was
+			for part in bin spare share gamescope; do
+				[[ ! -d $to/$part ]] || rm -rf "${HOME:?}/.local/share/duoshine/${part:?}"
+				[[ ! -d $work/old/$part ]] || mv "$work/old/$part" "$to/$part"
+			done
+			"$to/bin/duoshine" link
+			[[ -z $running ]] || systemctl --user start duoshine.service
+			echo "DuoShine${VERSION:+ $VERSION} doesn't start on this PC, so you still have the one from before. Nothing was changed."
+		else
+			echo "DuoShine is in place but doesn't start on this PC. \`duoshine uninstall\` takes it away again, and running this once more tries again."
+			ln -sf "$to/bin/duoshine" "$HOME/.local/bin/duoshine"
+		fi
+		exit 1
+	fi
 	ln -sf "$to/bin/duoshine" "$HOME/.local/bin/duoshine"
 	cp "$to/share/duoshine.service" "$HOME/.config/systemd/user/"
 	if [[ -f $to/share/duoshine.desktop ]]; then # its entry in Desktop Mode's app menu
@@ -49,16 +71,12 @@ main() {
 		sed "s|@HOME@|$HOME|" "$to/share/duoshine.desktop" >"$HOME/.local/share/applications/duoshine.desktop"
 	fi
 
-	if [[ ! -f $config/sunshine.conf ]]; then
-		printf '%s\n' "sunshine_name = $(uname -n)" 'capture = gamescope' 'upnp = disabled' 'origin_web_ui_allowed = pc' >"$config/sunshine.conf"
-	fi
 	# Until December 2026 `duoshine extras hdr` gave the program a special right. It belonged to the file that has just been
 	# replaced, so it is gone, and with it the way of capturing that needed it.
 	if grep -q '^capture = kms' "$config/sunshine.conf"; then
 		sed -i 's/^capture = kms.*/capture = gamescope/' "$config/sunshine.conf"
 		echo "\`duoshine extras hdr\` is no more, and the special right it gave is taken back. For HDR: duoshine screen on"
 	fi
-	"$to/bin/duoshine" link
 	# DuoShine 1.0.0 kept one password for its settings page, in a file, and its hash beside the paired devices. Now every
 	# start makes a new one, in memory only (`duoshine web`). The devices stay paired.
 	rm -f "$config/local.json"
@@ -72,14 +90,8 @@ main() {
 		    with open(path + ".new", "w") as file: json.dump(state, file, indent=4)
 		    os.replace(path + ".new", path)
 	PY
-	local said
-	if ! said=$(cd "$to" && CONFIGURATION_DIRECTORY=$config LD_LIBRARY_PATH=$to/lib "$to/bin/sunshine" "$config/sunshine.conf" --version 2>&1); then
-		echo "DuoShine is in place but doesn't start on this PC:"; tail -5 <<<"$said"
-		echo "Nothing else was changed. \`duoshine uninstall\` takes it away again, and running this once more tries again."
-		exit 1
-	fi
 	systemctl --user daemon-reload
-	systemctl --user enable duoshine.service
+	systemctl --user enable --quiet duoshine.service
 	systemctl --user restart duoshine.service
 
 	if [[ -d $HOME/homebrew/plugins ]]; then

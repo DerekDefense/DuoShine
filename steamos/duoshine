@@ -11,6 +11,8 @@
 #   duoshine screen on | off   Gaming Mode on a screen made for your device, with HDR (restarts Gaming Mode, and asks first)
 #   duoshine extras            optional steps that need your password, each explained first
 #   duoshine update            says which version is the newest, and asks before installing it
+#   duoshine update automatic on | off     looks for one once a day, and tells you. On unless you turn it off
+#   duoshine update prereleases on | off   whether early versions count too. Off unless you turn it on
 #   duoshine log               the last messages, without names and addresses (log --unfiltered shows them)
 #   duoshine version | uninstall
 set -uo pipefail
@@ -116,7 +118,16 @@ check) {
 extras) exec bash "$HERE/bin/duoshine-extras" "${@:2}" ;;
 screen) exec bash "$HERE/bin/duoshine-screen" "${@:2}" ;;
 version) cat "$HERE/share/VERSION" 2>/dev/null || say "unknown" ;;
-update) exec bash "$HERE/bin/duoshine-update" ;;
+update)
+	newer=/api/duoshine/update
+	case ${2:-} in
+	"" | run | tell) exec bash "$HERE/bin/duoshine-update" "${@:2}" ;;
+	state) api GET $newer ;; # these are for the panel, which reads the answers
+	check | seen) api POST $newer "{\"$2\": true}" ;;
+	install | skip) [[ ${3:-} =~ ^[0-9.]+$ ]] && api POST $newer "{\"$2\": \"$3\"}" ;;
+	automatic | prereleases) case ${3:-} in on) on=true ;; off) on=false ;; *) say "duoshine update $2 on, or off"; exit 1 ;; esac; api POST $newer "{\"$2\": $on}" ;;
+	*) say "duoshine update"; exit 1 ;;
+	esac ;;
 uninstall)
 	flag=$XDG_RUNTIME_DIR/duoshine-screen rules=/etc/udev/rules.d/60-duoshine.rules
 	[[ ! -f $flag ]] || bash "$HERE/bin/duoshine-screen" off
@@ -135,5 +146,5 @@ uninstall)
 	else [[ ! -f $HOME/.config/duoshine/sunshine.conf ]] || rm -rf "${HOME:?}/.config/duoshine"; say "Gone, with its pairings and settings."; fi
 	[[ ! -d $HOME/homebrew/plugins/DuoShine ]] || say "The Decky panel is still there. Remove it in Decky's own list, under Plugins."
 	[[ ! -e $rules ]] || say "One optional file is left: sudo rm $rules" ;;
-*) sed -n '2,15p' "$0" | sed 's/^# \?//' ;;
+*) sed -n '2,17p' "$0" | sed 's/^# \?//' ;;
 esac

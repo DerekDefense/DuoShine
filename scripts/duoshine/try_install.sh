@@ -1,5 +1,6 @@
 #!/bin/bash
 # Installs the published 1.0.0, updates it to a new package, installs that one afresh, pairs, and uninstalls, as a user would.
+# Then DuoShine looks for a new version by itself, and a package that wasn't released yet updates itself to the newest that was.
 # For a machine with a systemd user session and PipeWire, as an ordinary user who may use sudo.   try_install.sh PACKAGE.tar.gz [PROBE]
 set -uo pipefail
 package=$(realpath "$1") probe=${2:+$(realpath "$2")}
@@ -76,4 +77,35 @@ bash steamos/install.sh "$package" | tail -4; answers
 check "installed again, the kept pairings are there" '[[ $(devices) == "$before" ]]'
 said=$(seated y "duoshine uninstall")
 check "a yes removes it, and nothing is left" '[[ ! -e $rules && $said != *"sudo rm"* ]] && nothing_left'
+echo "== updating by itself"
+bash steamos/install.sh "$package" | tail -1; answers
+before=$(devices); pair "a device is paired"; before=$(devices)
+is() { duoshine update state | python3 -c 'import json, sys
+found = json.load(sys.stdin)
+for name in sys.argv[1].split("."): found = (found or {}).get(name)
+print(found)' "$1"; }
+until_is() { for _ in {1..120}; do [[ $(is "$1") == "$2" ]] && return; sleep 1; done; return 1; }
+check "it looks once a day unless told otherwise, and prereleases don't count" '[[ $(is automatic) == True && $(is prereleases) == False ]]'
+duoshine update automatic off >/dev/null; duoshine restart; answers
+check "a choice is still there after a restart" '[[ $(is automatic) == False ]]'; duoshine update automatic on >/dev/null
+check "a version that isn't on offer isn't installed" '[[ $(duoshine update install 9.9.9) == *refused* ]]'
+mkdir "$work/broken"; tar -xzf "$package" -C "$work/broken"; printf '#!/bin/bash\nexit 1\n' >"$work/broken/bin/sunshine"; tar -czf "$work/broken.tar.gz" -C "$work/broken" .
+was=$(duoshine version); said=$(bash steamos/install.sh "$work/broken.tar.gz"); echo "$said" | tail -1
+check "one that doesn't start is taken back, and the one before runs as it was" '[[ $said == *"you still have the one from before"* ]] && answers && [[ $(duoshine version) == "$was" && $(devices) == "$before" ]]'
+"$at/bin/duoshine" update run 9.9.9; check "if installing goes wrong, the reason is shown" '[[ $(is failed) == *"9.9.9 couldn"* ]]'
+duoshine update check >/dev/null; until_is checking False; newest=$(is available.version); trouble=$(is trouble)
+if [[ $trouble == *"asks to wait"* ]]; then echo "-- GitHub asks this machine to wait, so the rest isn't tried: $trouble"
+elif [[ $(duoshine version) =~ ^[0-9.]+$ ]]; then check "a released version finds nothing newer" '[[ $newest == None && $trouble == None ]]'
+else
+	published=$(curl -fsS -o /dev/null -w '%{redirect_url}' https://github.com/DerekDefense/DuoShine/releases/latest); published=${published##*/v}
+	check "it finds the newest release, $published" '[[ -n $published && $newest == "$published" ]]'
+	check "duoshine update says the same and changes nothing" '[[ $(duoshine update </dev/null) == *"The newest is:     $published"*"Nothing was changed."* && $(duoshine version) == "$was" ]]'
+	duoshine update skip "$newest" >/dev/null; check "it can be skipped" '[[ $(is available.skipped) == True ]]'
+	duoshine update install "$newest" | cut -c1-300
+	for _ in {1..150}; do [[ $(duoshine version) == "$newest" ]] && break; sleep 1; done; sleep 3
+	check "after a yes it is $newest, and runs" 'answers && [[ $(duoshine version) == "$newest" ]]'
+	check "its settings and paired devices are the same" '[[ $(devices) == "$before" && -s $config/sunshine.conf ]]'
+	[[ $(duoshine version) == "$newest" ]] || { journalctl --user -u duoshine-update-run --no-pager | tail -20; cat "$config/sunshine/update.log"; }
+fi
+duoshine uninstall </dev/null >/dev/null; check "nothing is left" nothing_left
 echo "$fails wrong"; exit $((fails > 0))

@@ -2,6 +2,15 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
+## 1.1.0 (26 December 2026)
+
+- DuoShine looks for a new version once a day and tells you: in Gaming Mode, in Desktop Mode, on Windows and on the settings page. It installs one after you say yes, and never during a stream. The daily look can be turned off.
+- *Check for updates*, in the panel, on the settings page and in the menu beside the clock on Windows, looks at once.
+- A choice to include prereleases.
+- **SteamOS:** if a new version doesn't start, the one before it is put back.
+- Version 0.2.0 of the panel for Decky.
+- Removed Sunshine's setting `notify_pre_releases`, which had no effect.
+
 ## 1.0.2 (26 December 2026)
 
 - **Windows:** DuoShine has its own icon and name in the installer, the start menu, the list of installed apps, beside the clock and on the settings page. Its folder and service are still called Sunshine, so settings and paired devices are kept.

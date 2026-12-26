@@ -1,22 +1,67 @@
 #!/bin/bash
 # Says which version of DuoShine is the newest, and installs it if you say yes. Only numbered releases count: work in progress
 # in the repository changes nothing here. The installer of that version knows what its package must look like, to the last bit.
+#   duoshine-update                 asks here, in a terminal
+#   duoshine-update tell VERSION    asks with a notification in Desktop Mode, once for each version
+#   duoshine-update run VERSION     installs it. The yes was given in the panel, on the settings page or in the notification
 set -uo pipefail
 : "${HOME:?}"
 repository=DerekDefense/DuoShine
-have=$(cat "$HOME/.local/share/duoshine/share/VERSION" 2>/dev/null || echo "an older one without a number")
-# GitHub answers with the address of the newest release, which ends in its number.
-newest=$(curl -fsS -m 20 -o /dev/null -w '%{redirect_url}' "https://github.com/$repository/releases/latest"); newest=${newest##*/tag/v}
-[[ $newest =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "GitHub didn't say which version is the newest. Nothing was changed."; exit 1; }
-if [[ $have =~ ^[0-9.]+$ && $(printf '%s\n' "$have" "$newest" | sort -V | tail -1) == "$have" ]]; then
-	echo "You have DuoShine $have. There is nothing newer."; exit 0
-fi
-echo "You have DuoShine: $have"
-echo "The newest is:     $newest"
-echo "What changed:      https://github.com/$repository/releases/tag/v$newest"
-[[ -t 0 ]] || { echo "Run  duoshine update  in a terminal to install it. Nothing was changed."; exit 0; }
-read -r -p "Install DuoShine $newest now? Whatever is streaming ends. [y/N] " answer
-[[ $answer == [yY]* ]] || { echo "Nothing was changed."; exit 0; }
-installer=$(curl -fsSL -m 60 "https://raw.githubusercontent.com/$repository/v$newest/steamos/install.sh") && [[ $installer == *$'\n'"VERSION=$newest"$'\n'* ]] ||
-	{ echo "The installer of $newest couldn't be fetched, or names another version. Nothing was changed."; exit 1; }
-exec bash -c "$installer"
+duoshine=$HOME/.local/share/duoshine/bin/duoshine notes=$HOME/.config/duoshine/sunshine
+number='^[0-9]+\.[0-9]+\.[0-9]+$'
+word() { python3 -c 'import json, sys
+try: found = json.load(sys.stdin)
+except ValueError: found = {}
+for name in sys.argv[1].split("."): found = (found or {}).get(name)
+print("" if found is None else found)' "$1"; }
+installer() { # of VERSION, on the standard output
+	local text; text=$(curl -fsL -m 60 "https://raw.githubusercontent.com/$repository/v$1/steamos/install.sh") && [[ $text == *$'\n'"VERSION=$1"$'\n'* ]] && printf '%s\n' "$text"
+}
+
+# Desktop Mode shows notifications. In Gaming Mode the panel tells.
+desktop() { command -v notify-send >/dev/null && ! pgrep gamescope >/dev/null && busctl --user --list 2>/dev/null | grep -q '^org.freedesktop.Notifications '; }
+show() { notify-send --app-name=DuoShine --icon="$HOME/.local/share/duoshine/share/duoshine.png" "$@"; }
+
+case ${1:-} in
+run)
+	[[ ${2:-} =~ $number ]] || exit 1
+	log=$notes/update.log
+	if text=$(installer "$2"); then
+		if bash -c "$text" >"$log" 2>&1; then ! desktop || show "DuoShine is now $2" "Your settings and paired devices are as they were."; exit 0; fi
+	else echo "The installer of $2 couldn't be fetched. Nothing was changed." >"$log"; fi
+	why=$(grep -v '^[[:space:]]*$' "$log" | tail -1); echo "$why" >"$notes/update-failed"
+	! desktop || show "DuoShine wasn't updated" "$why"
+	exit 1 ;;
+tell)
+	[[ ${2:-} =~ $number ]] && desktop || exit 0
+	echo "$2" >"$notes/update-told"
+	answer=$(show --action=install=Update --action=skip="Skip This Version" \
+		"DuoShine $2 is available" "It restarts for a moment. Your settings and paired devices stay.")
+	[[ $answer == install || $answer == skip ]] || exit 0
+	refused=$("$duoshine" update "$answer" "$2" | word refused)
+	[[ -z $refused ]] || show "DuoShine wasn't updated" "$refused" ;;
+"")
+	have=$(cat "$HOME/.local/share/duoshine/share/VERSION" 2>/dev/null || echo "an older one without a number")
+	# The running DuoShine knows whether prereleases count. If it isn't running, the newest release does.
+	newest=
+	if state=$("$duoshine" update check); then
+		for _ in {1..60}; do [[ $(word checking <<<"$state") == True ]] || break; sleep 0.5; state=$("$duoshine" update state); done
+		[[ -n $(word trouble <<<"$state") ]] || newest=$(word available.version <<<"$state")
+		[[ -n $newest || -n $(word trouble <<<"$state") ]] || newest=$have
+	fi
+	if [[ -z $newest ]]; then # GitHub answers with the address of the newest release, which ends in its number
+		newest=$(curl -fsS -m 20 -o /dev/null -w '%{redirect_url}' "https://github.com/$repository/releases/latest"); newest=${newest##*/tag/v}
+		[[ $newest =~ $number ]] || { echo "GitHub didn't say which version is the newest. Nothing was changed."; exit 1; }
+	fi
+	if [[ $have == "$newest" || $have =~ $number && $(printf '%s\n' "$have" "$newest" | sort -V | tail -1) == "$have" ]]; then
+		echo "You have DuoShine $have. There is nothing newer."; exit 0
+	fi
+	echo "You have DuoShine: $have"
+	echo "The newest is:     $newest"
+	echo "What changed:      https://github.com/$repository/releases/tag/v$newest"
+	[[ -t 0 ]] || { echo "Run  duoshine update  in a terminal to install it. Nothing was changed."; exit 0; }
+	read -r -p "Install DuoShine $newest now? Whatever is streaming ends. [y/N] " answer
+	[[ $answer == [yY]* ]] || { echo "Nothing was changed."; exit 0; }
+	text=$(installer "$newest") || { echo "The installer of $newest couldn't be fetched, or names another version. Nothing was changed."; exit 1; }
+	exec bash -c "$text" ;;
+esac

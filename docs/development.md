@@ -13,6 +13,7 @@ Every change to Sunshine's own files is marked `duoshine` in a comment. `git dif
 | `src/pyrowave_encode.*`, `third-party/pyrowave` | PyroWave, video format 100. A frame is 8 bytes (width, height, HDR, 0; 16 bits each, little-endian) followed by one PyroWave packet |
 | `src/platform/linux/gamescopegrab.cpp` | capture of Gaming Mode. Gamescope offers its output, not larger than requested, so DuoShine requests the size at which the game has exactly the right size, and crops the rest |
 | `steamos/` | the package: installer, `duoshine` command, virtual screen, patch for Gamescope |
+| `src/duoshine_update.*` | new versions: the daily look, the choices, and installing after a yes. `GET` and `POST /api/duoshine/update` for the settings page, the panel and the `duoshine` command |
 | `decky/` | the panel in Gaming Mode |
 | `windows/` | the virtual display on Windows |
 | `scripts/duoshine/` | building and testing. The workflows only call these scripts. `make_icon.py` draws the icon in every form |
@@ -33,9 +34,10 @@ Every change to Sunshine's own files is marked `duoshine` in a comment. `git dif
 | Restoring sizes after DuoShine was stopped during a game | container |
 | Mouse and controller input on the virtual screen | GitHub, on every change |
 | Updating from 1.0.0, installing, pairing, uninstalling | GitHub, on every change |
+| Finding a new version, updating to it after a yes, putting the old one back if the new one doesn't start | GitHub, on every change, with the newest release |
 | Network traffic | GitHub, on every change |
 | Sunshine's own tests | GitHub, on every change. Those that need a mouse or a graphics card are skipped |
-| Windows: installing with and without Sunshine, updating from 1.0.1, name and icon, keeping settings, uninstalling, returning to Sunshine | GitHub's Windows Server 2025, silent installation |
+| Windows: installing with and without Sunshine, updating from 1.0.1, updating itself, name and icon, keeping settings, uninstalling, returning to Sunshine | GitHub's Windows Server 2025, silent installation |
 
 **Not covered:** SteamOS hardware, hardware encoders, capture through DMA-BUF, games that output HDR themselves, a controller's rumble, lights and motion, the panel inside Steam, the icon beside the clock on Windows, and streaming from Windows.
 

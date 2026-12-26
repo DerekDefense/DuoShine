@@ -15,6 +15,10 @@ on:
       changes:
         description: "What is new, in a sentence or two"
         required: true
+      prerelease:
+        description: "Only for people who chose to include prereleases"
+        type: boolean
+        default: false
 
 concurrency:
   group: release
@@ -58,6 +62,7 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
       CHANGES: ${{ inputs.changes }}
+      KIND: ${{ inputs.prerelease && '--prerelease' || '--latest' }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -83,5 +88,6 @@ jobs:
             printf '\nBuilt from %s in [this run](%s/%s/actions/runs/%s). To check that a file is what came out of it:\n\n```bash\ngh attestation verify duoshine-steamos.tar.gz --repo %s\n```\n\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_REPOSITORY"
             echo '```'; (cd files && sha256sum -- *); echo '```'
           } >notes.md
-          gh release create "v$VERSION" --verify-tag --latest --title "DuoShine $VERSION" --notes-file notes.md files/*
-          git push -q origin HEAD:main || echo "::warning::main has moved on or is protected. Merge the tag v$VERSION into it, so that its README names the new version."
+          gh release create "v$VERSION" --verify-tag "$KIND" --title "DuoShine $VERSION" --notes-file notes.md files/*
+          # The README on main goes on naming the newest version that is for everyone
+          [[ $KIND == --prerelease ]] || git push -q origin HEAD:main || echo "::warning::main has moved on or is protected. Merge the tag v$VERSION into it, so that its README names the new version."

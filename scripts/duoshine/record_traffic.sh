@@ -2,7 +2,7 @@
 # Whom does DuoShine talk to? A pretend gaming PC and a pretend device, each in a container of its own on a network with a way
 # out to the internet. Everything the PC sends and receives is recorded: before DuoShine starts, five idle minutes, pairing,
 # playing and folding, and afterwards. Nothing else lives in that container, so whatever goes out is DuoShine's or its
-# Gamescope's, or one of the few programs named in the answer.   record_traffic.sh PACKAGE.tar.gz PROBE GAMESCOPE OUT
+# Gamescope's, or one of the few programs named in the answer. The idle minutes hold DuoShine's daily look for a new version.   record_traffic.sh PACKAGE.tar.gz PROBE GAMESCOPE OUT
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 out=$(realpath -m "$4"); mkdir -p "$out" trial/package

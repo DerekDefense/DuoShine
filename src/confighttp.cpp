@@ -34,6 +34,7 @@
 #include "crypto.h"
 #include "display_device.h"
 #include "duoshine.h"
+#include "duoshine_update.h"
 #include "file_handler.h"
 #include "globals.h"
 #include "httpcommon.h"
@@ -599,6 +600,30 @@ namespace confighttp {
       return;
     }
     send_response(response, nlohmann::json::parse(duoshine::status()));
+  }
+
+  // duoshine: whether there is a new version, for the settings page, the panel and the duoshine command
+  void getUpdate(const resp_https_t &response, const req_https_t &request) {
+    if (!authenticate(response, request)) {
+      return;
+    }
+    send_response(response, nlohmann::json::parse(duoshine::update::state()));
+  }
+
+  // duoshine: look for one now, install it, skip it, or change the choices about it
+  void postUpdate(const resp_https_t &response, const req_https_t &request) {
+    if (!authenticate(response, request)) {
+      return;
+    }
+
+    std::string client_id = get_client_id(request);
+    if (!validate_csrf_token(response, request, client_id)) {
+      return;
+    }
+
+    print_req(request);
+
+    send_response(response, nlohmann::json::parse(duoshine::update::request(request->content.string())));
   }
 
   void getApps(const resp_https_t &response, const req_https_t &request) {
@@ -1870,6 +1895,8 @@ namespace confighttp {
     server.resource["^/api/pin$"]["GET"] = getPendingPairings;
     server.resource["^/api/pin$"]["POST"] = savePin;
     server.resource["^/api/duoshine$"]["GET"] = getDuoShine;
+    server.resource["^/api/duoshine/update$"]["GET"] = getUpdate;
+    server.resource["^/api/duoshine/update$"]["POST"] = postUpdate;
     server.resource["^/api/logs$"]["GET"] = getLogs;
     server.resource["^/api/reset-display-device-persistence$"]["POST"] = resetDisplayDevicePersistence;
     server.resource["^/api/restart$"]["POST"] = restart;

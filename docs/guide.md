@@ -5,7 +5,7 @@ Installation and the first steps are in the [README](../README.md#installation).
 - [SteamOS](#steamos): commands, panel, HDR, DualSense, Desktop Mode
 - [Windows](#windows): a screen in the shape of your device
 - [Switching from Sunshine](#switching-from-sunshine), and back
-- [Updating and uninstalling](#updating-and-uninstalling)
+- [Updating](#updating) and [uninstalling](#uninstalling)
 - [Troubleshooting](#troubleshooting)
 
 ## SteamOS
@@ -29,7 +29,7 @@ If the terminal doesn't know `duoshine`, use `~/.local/bin/duoshine`.
 | `duoshine extras` | shows the [optional extra](#dualsense) |
 | `duoshine check` | shows what the PC supports. Changes nothing |
 | `duoshine log` | shows the latest messages |
-| `duoshine update` | looks for a new version, and asks before installing it |
+| `duoshine update` | looks for a new version, and asks before installing it. [More about updates](#updating) |
 | `duoshine uninstall` | removes DuoShine |
 
 `duoshine check` and `duoshine log` remove names and addresses, so that the output can be shared.
@@ -122,12 +122,28 @@ DuoShine replaces Sunshine. It uses the same folder and service.
 
 To return, uninstall DuoShine, choose **No** again, and install Sunshine. To remove everything, delete `C:\Program Files\Sunshine` after uninstalling.
 
-## Updating and uninstalling
+## Updating
 
-- **SteamOS:** `duoshine update` and `duoshine uninstall`. Uninstalling removes the program, its settings and its pairings. Remove the panel in Decky's own list.
-- **Windows:** install the new version over the old one, or uninstall DuoShine in *Settings, Apps*. Versions before 1.0.2 are called "Sunshine" there.
+From version 1.1.0, DuoShine looks for a new version once a day and tells you. It installs one only after you say yes, and neither tells you nor installs anything while a device is streaming. Your settings and paired devices stay.
 
-DuoShine never updates by itself.
+| Where | What you see |
+| --- | --- |
+| **Gaming Mode** | a message, and *Update* at the top of the panel |
+| **Desktop Mode** | a notification with *Update* and *Skip This Version* |
+| **Windows** | a notification beside the clock. Click it to update |
+| **Settings page** | the new version and what changed, on the first page |
+
+- **Look now:** *Check for updates* is in the panel, on the settings page and, on Windows, in the menu beside the clock. In a terminal: `duoshine update`.
+- **Prereleases** are early versions for trying out. Turn on *Include prereleases* in the panel or on the settings page, or use `duoshine update prereleases on`.
+- **No daily look:** turn off *Look once a day* in the panel or on the settings page, or use `duoshine update automatic off`. The button still works.
+- **If a new version doesn't start** on SteamOS, the one before it is put back.
+- **The panel** can't replace itself. When it has a new version too, it says so. Then install it [as before](#the-panel-in-gaming-mode).
+- **Versions before 1.1.0** don't have this yet. On SteamOS, use `duoshine update`. On Windows, install the new version over the old one.
+
+## Uninstalling
+
+- **SteamOS:** `duoshine uninstall` removes the program, its settings and its pairings. Remove the panel in Decky's own list.
+- **Windows:** uninstall DuoShine in *Settings, Apps*. Versions before 1.0.2 are called "Sunshine" there.
 
 ## Troubleshooting
 

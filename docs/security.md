@@ -30,7 +30,14 @@ All traffic of a test PC was recorded, packet by packet, while DuoShine was idle
 
 It sent nothing during five idle minutes. No packet was lost in the recording. Every change to the program repeats this test (`scripts/duoshine/record_traffic.sh`). The recording doesn't cover Steam, SteamOS or Decky, which have traffic of their own, nor DuoShine on Windows.
 
-The only connection to the internet is `duoshine update`, which asks GitHub for the newest version when you run it.
+From version 1.1.0, there is one connection to the internet:
+
+| With whom | Purpose | When |
+| --- | --- | --- |
+| `api.github.com` | the list of DuoShine's versions | once a day, unless you turn it off, and when you check for updates |
+| GitHub, where the files of a release are | the new version | only after you said yes |
+
+GitHub sees your network's address and that DuoShine asks, as with a browser. Nothing about the PC, your devices or your games is sent.
 
 ## What it stores
 
@@ -41,12 +48,18 @@ The only connection to the internet is `duoshine update`, which asks GitHub for 
 ## Installation on SteamOS
 
 - Everything lives in the home folder and needs no administrator rights. The one exception is optional: `duoshine extras dualsense` adds a single udev rule and explains it first. `duoshine uninstall` offers to remove it.
-- The installer names one exact version and its checksum, and refuses any other file. Nothing updates by itself.
+- The installer names one exact version and its checksum, and refuses any other file. If the new version doesn't start, the one before it is put back.
+- Nothing is installed without your yes. A new version is fetched from its own release, with the installer that carries its checksum.
 - Releases are built by GitHub Actions from the tagged source and signed there. To verify a download with [GitHub's CLI](https://cli.github.com):
 
   ```bash
   gh attestation verify duoshine-steamos.tar.gz --repo DerekDefense/DuoShine
   ```
+
+## Installation on Windows
+
+- The installer isn't signed. DuoShine runs as a service with administrator rights, as Sunshine does.
+- To update, DuoShine downloads the installer into its own folder, which only administrators can change, compares its size and checksum with what GitHub states, and starts it. Because the service has the rights already, Windows doesn't ask again.
 
 ## Fixed issues
 

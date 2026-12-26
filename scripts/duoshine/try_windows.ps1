@@ -106,6 +106,29 @@ if ($Before -eq 'none') { Set-Mine; Runs 'set up' }
 Kept 'DuoShine'
 Listing 'with DuoShine'
 
+if ($Before -eq 'duoshine') {
+    Say '== DuoShine updates itself'
+    function Update([string]$wish) { (Ask '/api/duoshine/update' $(if ($wish) { '-u', "${name}:$password", '-H', 'Content-Type: application/json', '--data-binary', $wish } else { '-u', "${name}:$password" })) | ConvertFrom-Json }
+    Check 'it looks once a day unless told otherwise, and prereleases do not count' { $s = Update; $s.automatic -and -not $s.prereleases }
+    $null = Update '{"check": true}'
+    foreach ($i in 1..60) { $state = Update; if (-not $state.checking) { break }; Start-Sleep 1 }
+    Say "      $($state | ConvertTo-Json -Compress -Depth 4)"
+    if ("$($state.trouble)" -match 'asks to wait') { Say '-- GitHub asks this machine to wait, so the rest is not tried' }
+    elseif ($state.version -match '^\d+\.\d+\.\d+$' -and $state.version -ne '0.0.0') { Check 'a released version finds nothing newer' { -not $state.available -and -not $state.trouble } }
+    else {
+        $published = (curl.exe -fsS -o NUL -w '%{redirect_url}' https://github.com/DerekDefense/DuoShine/releases/latest) -replace '.*/v'
+        Check "it finds the newest release, $published" { $published -and $state.available.version -eq $published }
+        Check 'a version that is not on offer is not installed' { (Update '{"install": "9.9.9"}').refused }
+        $null = Update "{`"install`": `"$published`"}"; $began = Get-Date
+        while (((Get-Date) - $began).TotalSeconds -lt 240 -and (Settings).version -ne $published) { Start-Sleep 2 }
+        Say "      after $([int]((Get-Date) - $began).TotalSeconds) s: $((Settings).version)"
+        Check "after a yes it is $published" { (Settings).version -eq $published }
+        Start-Sleep 5; Runs "DuoShine $published"; Kept "DuoShine $published"
+        Check 'the list of installed apps still has one entry' { @(Entries | Where-Object DisplayName -notmatch 'ViGEm').Count -eq 1 }
+        if ((Settings).version -ne $published) { Get-Content "$at\config\sunshine.log" -Tail 40 | ForEach-Object { Write-Host "      $_" } }
+    }
+}
+
 Say '== DuoShine uninstalled'
 $ours = Entries | Where-Object { $_.UninstallString -match 'Uninstall\.exe' } | Select-Object -First 1
 $uninstaller = "$($ours.UninstallString)".Trim('"'); Say "      $uninstaller"
