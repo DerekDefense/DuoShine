@@ -6,6 +6,7 @@
 #   duoshine games on | off    shows your Steam games one by one, or only Gaming Mode
 #   duoshine address           what to type on the device if it doesn't find this PC
 #   duoshine web               name and password for the full settings at https://localhost:47990
+#   duoshine open              the same in Desktop Mode, in windows. DuoShine's entry in the app menu does this
 #   duoshine check             what this PC can do, for a report. Changes nothing
 #   duoshine screen on | off   Gaming Mode on a screen made for your device, with HDR (restarts Gaming Mode, and asks first)
 #   duoshine extras            optional steps that need your password, each explained first
@@ -92,6 +93,20 @@ address) ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1
 web)
 	[[ -f $LOGIN/login.json ]] && systemctl --user is-active --quiet $UNIT || { say "DuoShine isn't running, and has a password only while it does. duoshine start"; exit 1; }
 	python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print("https://localhost:47990\nname:", d["user"], "\npassword:", d["password"], "\nThe password is a new one at every start.")' "$LOGIN/login.json" ;;
+open)
+	page=https://localhost:47990 title=(--title DuoShine --icon "$HERE/share/duoshine.png")
+	command -v kdialog >/dev/null || exec xdg-open "$page" # outside of KDE only the page
+	if ! systemctl --user is-active --quiet $UNIT; then
+		kdialog "${title[@]}" --yesno "DuoShine is stopped. Start it now, and at every start of the PC?" || exit 0
+		"$0" start; for _ in {1..40}; do curl -sk -o /dev/null "$page" && break; sleep 0.5; done
+	fi
+	said=$("$0" web) || { kdialog "${title[@]}" --error "DuoShine didn't start. In Konsole, \`duoshine log\` says why."; exit 1; }
+	xdg-open "$page" &
+	# Through a pipe, because what stands in a command can be read by the other accounts of a PC.
+	awk '/^name:/ {name = $2} /^password:/ {password = $2} END {
+		print "The settings page is opening in your browser.\n\nName:\n" name "\n\nPassword, a new one at every start:\n" password
+		print "\nThe browser warns about the certificate, because this PC made it itself. Choose to continue."}' <<<"$said" |
+		kdialog "${title[@]}" --textbox - 520 300 ;;
 log)
 	show=filter; [[ ${2:-} != --unfiltered ]] || { show=cat; shift; }
 	journalctl --user -u $UNIT -n "${2:-80}" --no-pager -o cat | $show ;;
@@ -112,7 +127,7 @@ uninstall)
 		[[ $answer != [yY]* ]] || bash "$HERE/bin/duoshine-extras" dualsense off >/dev/null
 	fi
 	systemctl --user disable --now $UNIT 2>/dev/null
-	rm -f "$HOME/.config/systemd/user/$UNIT" "$HOME/.local/bin/duoshine"; systemctl --user daemon-reload
+	rm -f "$HOME/.config/systemd/user/$UNIT" "$HOME/.local/bin/duoshine" "$HOME/.local/share/applications/duoshine.desktop"; systemctl --user daemon-reload
 	rm -rf "${LOGIN:?}"
 	# Only ever these two folders, spelled out, and only if they are really ours.
 	[[ ! -f $HOME/.local/share/duoshine/bin/sunshine ]] || rm -rf "${HOME:?}/.local/share/duoshine"
@@ -120,5 +135,5 @@ uninstall)
 	else [[ ! -f $HOME/.config/duoshine/sunshine.conf ]] || rm -rf "${HOME:?}/.config/duoshine"; say "Gone, with its pairings and settings."; fi
 	[[ ! -d $HOME/homebrew/plugins/DuoShine ]] || say "The Decky panel is still there. Remove it in Decky's own list, under Plugins."
 	[[ ! -e $rules ]] || say "One optional file is left: sudo rm $rules" ;;
-*) sed -n '2,14p' "$0" | sed 's/^# \?//' ;;
+*) sed -n '2,15p' "$0" | sed 's/^# \?//' ;;
 esac

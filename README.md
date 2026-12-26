@@ -58,7 +58,7 @@ DuoShine is installed in your home folder and needs no password. It starts with 
 
 ### Windows
 
-If you have Sunshine, read [Switching from Sunshine](docs/guide.md#switching-from-sunshine) first. Then download `duoshine-windows-installer.exe` from the [latest release](https://github.com/DerekDefense/DuoShine/releases/latest) and run it. The installer isn't signed, so Windows shows a warning. DuoShine uses Sunshine's folder and service, and appears as "Sunshine" in the list of installed apps.
+If you have Sunshine, read [Switching from Sunshine](docs/guide.md#switching-from-sunshine) first. Then download `duoshine-windows-installer.exe` from the [latest release](https://github.com/DerekDefense/DuoShine/releases/latest) and run it. The installer isn't signed, so Windows shows a warning. DuoShine uses Sunshine's folder and service.
 
 ## Getting started
 

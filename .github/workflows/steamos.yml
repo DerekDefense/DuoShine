@@ -155,7 +155,7 @@ jobs:
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
       # SteamOS always has PipeWire. DuoShine doesn't start without.
       - run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq pipewire libegl1 >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq pipewire libegl1 desktop-file-utils >/dev/null
           sudo loginctl enable-linger "$USER"; sleep 2; chmod +x duo-probe/duo-probe
           scripts/duoshine/try_install.sh duoshine-steamos/duoshine-steamos.tar.gz duo-probe/duo-probe
 

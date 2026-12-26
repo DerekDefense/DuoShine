@@ -1,10 +1,11 @@
 <#
 Tries DuoShine's installer on a Windows that nobody needs afterwards, such as GitHub's: without Sunshine, over the official
-.exe it is based on, or after uninstalling the official .msi, as Sunshine's own guide asks between two kinds of installer. Then
+.exe it is based on, after uninstalling the official .msi, as Sunshine's own guide asks between two kinds of installer, or over
+DuoShine 1.0.1, which still called itself Sunshine. Then
 it uninstalls DuoShine, lists what is left, and goes back to the official Sunshine. No driver is installed and
-nothing is streamed. As administrator:   try_windows.ps1 -Installer duoshine-windows-installer.exe -Before none|exe|msi
+nothing is streamed. As administrator:   try_windows.ps1 -Installer duoshine-windows-installer.exe -Before none|exe|msi|duoshine
 #>
-param([Parameter(Mandatory)][string]$Installer, [ValidateSet('none', 'exe', 'msi')][string]$Before = 'none')
+param([Parameter(Mandatory)][string]$Installer, [ValidateSet('none', 'exe', 'msi', 'duoshine')][string]$Before = 'none')
 $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $false
 $Installer = (Resolve-Path $Installer).Path
 $release = (Get-Content "$PSScriptRoot/../../SUNSHINE.json" -Raw | ConvertFrom-Json).release
@@ -46,6 +47,13 @@ function Official([string]$kind) {
     if ((Get-FileHash $file).Hash -ne $sums[$kind]) { throw "That isn't Sunshine $release as it was published" }
     if ($kind -eq 'exe') { Run $file '/S' } else { Run msiexec.exe "/i `"$file`" /qn /norestart" }
 }
+function Older {
+    $file = "$env:RUNNER_TEMP\DuoShine-1.0.1.exe"
+    curl.exe -fsSL --retry 3 -o $file 'https://github.com/DerekDefense/DuoShine/releases/download/v1.0.1/duoshine-windows-installer.exe'
+    if ((Get-FileHash $file).Hash -ne '65c7ae831cd46ceabf85e49a3b13db3e4760d47a7021c1b9ed2974156d5e256f') { throw "That isn't DuoShine 1.0.1 as it was published" }
+    Run $file '/S'
+}
+function Shortcuts { @(Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs" -Recurse -Include *.lnk, *.url | Where-Object FullName -match 'Sunshine|LizardByte|DuoShine') }
 function Listing([string]$when) {
     Say "-- $when"
     Say "      service:     $((Get-Service SunshineService -ErrorAction SilentlyContinue).Status ?? 'none')"
@@ -56,7 +64,7 @@ function Listing([string]$when) {
     Say "      PATH:        $(($path -split ';').Count) entries, Sunshine's: $((($path -split ';') -match 'Sunshine') -join ', '). It ends in: $($path.Substring([Math]::Max(0, $path.Length - 40)))"
     Say "      drivers:     $((Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object FriendlyName -match 'ViGEm|Virtual Gamepad|Virtual Display').FriendlyName -join ', ')"
     Say "      apps list:   $((Entries | ForEach-Object { "$($_.DisplayName) $($_.DisplayVersion) by $($_.Publisher)" }) -join '; ')"
-    Say "      start menu:  $((Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter *.lnk | Where-Object FullName -match 'Sunshine|LizardByte|DuoShine').Name -join ', ')"
+    Say "      start menu:  $((Shortcuts | ForEach-Object { "$($_.Directory.Name)\$($_.Name)" }) -join ', ')"
 }
 function Set-Mine {
     Stop-Service SunshineService
@@ -69,9 +77,9 @@ $kept = { (Get-Content "$at\config\sunshine.conf" -Raw) -match 'My PC' -and (Tes
 Say "== Windows $([Environment]::OSVersion.Version), before DuoShine: $Before"
 Listing 'to begin with'
 if ($Before -ne 'none') {
-    Official $Before; Runs "Sunshine $release"
+    if ($Before -eq 'duoshine') { Older; Runs 'DuoShine 1.0.1' } else { Official $Before; Runs "Sunshine $release" }
     Set-Mine; Runs 'set up'; Kept 'set up'
-    Listing 'with Sunshine'
+    Listing "with $Before"
 }
 if ($Before -eq 'msi') {
     Say '== Sunshine uninstalled'
@@ -82,6 +90,18 @@ if ($Before -eq 'msi') {
 Say '== DuoShine'
 Run $Installer '/S'; Runs 'DuoShine'
 Check 'it really is DuoShine' { (Get-Content "$at\config\sunshine.log" -Raw) -match 'DuoShine' }
+Check 'the list of installed apps has one entry, DuoShine, with an icon' {
+    $all = @(Entries | Where-Object DisplayName -notmatch 'ViGEm'); $all.Count -eq 1 -and $all[0].DisplayName -eq 'DuoShine' -and $all[0].Publisher -eq 'DuoShine' -and (Test-Path $all[0].DisplayIcon) }
+Check 'the start menu has DuoShine, and nothing of the one before' {
+    $all = Shortcuts; $all.Name -contains 'DuoShine.lnk' -and $all.Name -notcontains 'Sunshine.lnk' -and @($all.Directory.Name | Sort-Object -Unique).Count -eq 1 }
+Check 'its shortcut leads to the program' { Test-Path (New-Object -ComObject WScript.Shell).CreateShortcut((Shortcuts | Where-Object Name -eq 'DuoShine.lnk').FullName).TargetPath }
+Check 'Windows knows the program as DuoShine, and it has its own icon' {
+    Add-Type -AssemblyName System.Drawing
+    $picture = [Drawing.Icon]::ExtractAssociatedIcon("$at\sunshine.exe").ToBitmap(); $dot = $picture.GetPixel(3, 16); Say "      the icon's left edge: $dot"
+    (Get-Item "$at\sunshine.exe").VersionInfo.FileDescription -eq 'DuoShine' -and $dot.R -gt 220 -and $dot.G -lt 160 -and $dot.B -gt 60 }
+Check 'the settings page shows its name and its icon' {
+    $ours = "$at\assets\web\images\sunshine.ico"; curl.exe -sk -o "$env:RUNNER_TEMP\page.ico" https://localhost:47990/images/sunshine.ico
+    (Get-FileHash "$env:RUNNER_TEMP\page.ico").Hash -eq (Get-FileHash "$PSScriptRoot/../../sunshine.ico").Hash -and (Get-FileHash $ours).Hash -eq (Get-FileHash "$PSScriptRoot/../../sunshine.ico").Hash }
 if ($Before -eq 'none') { Set-Mine; Runs 'set up' }
 Kept 'DuoShine'
 Listing 'with DuoShine'
@@ -95,9 +115,10 @@ Check 'no service, no firewall rule and nothing in PATH is left' {
     -not (Get-Service SunshineService -ErrorAction SilentlyContinue) -and -not (Get-NetFirewallRule -DisplayName Sunshine -ErrorAction SilentlyContinue) -and
     [Environment]::GetEnvironmentVariable('Path', 'Machine') -notmatch 'Sunshine' }
 Check 'the settings and the password are kept' $kept
+Check 'the start menu and the list of installed apps have nothing of it' { -not (Shortcuts) -and -not (Entries | Where-Object DisplayName -match 'DuoShine|Sunshine') }
 Listing 'what is left'
 
-$again = if ($Before -eq 'none') { 'exe' } else { $Before }
+$again = if ($Before -in 'none', 'duoshine') { 'exe' } else { $Before }
 Say "== back to Sunshine $release"
 Official $again; Runs "Sunshine $release again"; Kept 'Sunshine again'
 Listing 'at the end'

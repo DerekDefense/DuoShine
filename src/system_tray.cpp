@@ -102,13 +102,13 @@ namespace system_tray {
   // Tray menu
   static struct tray tray = {
     .icon = TRAY_ICON,
-    .tooltip = PROJECT_NAME,
+    .tooltip = "DuoShine",  // duoshine: its own name here and below
     .menu =
       (struct tray_menu[]) {
         // todo - use boost/locale to translate menu strings
-        {.text = "Open Sunshine", .cb = tray_open_ui_cb},
+        {.text = "Open DuoShine", .cb = tray_open_ui_cb},
         {.text = "-"},
-        {.text = "Donate",
+        {.text = "Donate to Sunshine",
          .submenu =
            (struct tray_menu[]) {
              {.text = "GitHub Sponsors", .cb = tray_donate_github_cb},
@@ -341,7 +341,7 @@ namespace system_tray {
     tray.notification_icon = TRAY_ICON;
     tray.notification_title = "Application Stopped";
     tray.notification_text = msg.c_str();
-    tray.tooltip = PROJECT_NAME;
+    tray.tooltip = "DuoShine";
     tray_update(&tray);
   }
 
@@ -360,7 +360,7 @@ namespace system_tray {
     tray.notification_title = "Incoming Pairing Request";
     tray.notification_text = "Click here to complete the pairing process";
     tray.notification_icon = TRAY_ICON_LOCKED;
-    tray.tooltip = PROJECT_NAME;
+    tray.tooltip = "DuoShine";
     tray.notification_cb = []() {
       launch_ui("/pin");
     };

@@ -2,8 +2,10 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
-## Unreleased
+## 1.0.2 (26 December 2026)
 
+- **Windows:** DuoShine has its own icon and name in the installer, the start menu, the list of installed apps, beside the clock and on the settings page. Its folder and service are still called Sunshine, so settings and paired devices are kept.
+- **SteamOS:** Desktop Mode's app menu has an entry for DuoShine, which opens its settings page and shows the name and password for it (`duoshine open`).
 - Reworked the documentation, and added forms for reporting problems.
 
 ## 1.0.1 (25 December 2026)

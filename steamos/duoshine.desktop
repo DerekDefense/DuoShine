@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=DuoShine
+GenericName=Game Streaming
+Comment=Settings of the server that streams this PC's games
+Exec="@HOME@/.local/share/duoshine/bin/duoshine" open
+Icon=@HOME@/.local/share/duoshine/share/duoshine.png
+Terminal=false
+Categories=Game;
+Keywords=sunshine;moonlight;duolight;streaming;
+StartupNotify=true

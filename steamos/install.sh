@@ -44,6 +44,10 @@ main() {
 	done
 	ln -sf "$to/bin/duoshine" "$HOME/.local/bin/duoshine"
 	cp "$to/share/duoshine.service" "$HOME/.config/systemd/user/"
+	if [[ -f $to/share/duoshine.desktop ]]; then # its entry in Desktop Mode's app menu
+		mkdir -p "$HOME/.local/share/applications"
+		sed "s|@HOME@|$HOME|" "$to/share/duoshine.desktop" >"$HOME/.local/share/applications/duoshine.desktop"
+	fi
 
 	if [[ ! -f $config/sunshine.conf ]]; then
 		printf '%s\n' "sunshine_name = $(uname -n)" 'capture = gamescope' 'upnp = disabled' 'origin_web_ui_allowed = pc' >"$config/sunshine.conf"
@@ -84,6 +88,6 @@ main() {
 	fi
 	echo; echo "DuoShine $(cat "$to/share/VERSION") is running, and will be at every start. Open DuoLight on your iPhone Duo or iPad: this PC should be there."
 	echo "To pair:  duoshine pair 1234   (the PIN your device shows)"
-	echo "Everything else:  ~/.local/bin/duoshine"
+	echo "Everything else:  ~/.local/bin/duoshine, or DuoShine in Desktop Mode's app menu"
 }
 main "$@"

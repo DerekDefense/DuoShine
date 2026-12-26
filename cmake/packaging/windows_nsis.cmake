@@ -43,29 +43,37 @@ set(CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS
 
 # Adding an option for the start menu
 set(CPACK_NSIS_MODIFY_PATH OFF)
+
+# duoshine: its own name and icon, in the installer, the start menu and the list of installed apps. The folder, the service and the
+# entry's key in the registry stay Sunshine's, so that settings are kept and each installer replaces the other's program.
+set(CPACK_NSIS_PACKAGE_NAME "DuoShine")
+set(CPACK_NSIS_DISPLAY_NAME "DuoShine")
+set(CPACK_NSIS_MUI_ICON "${CMAKE_SOURCE_DIR}/sunshine.ico")
+set(CPACK_NSIS_MUI_UNIICON "${CMAKE_SOURCE_DIR}/sunshine.ico")
+
 set(CPACK_NSIS_EXECUTABLES_DIRECTORY ".")
 # This will be shown on the installed apps Windows settings
 set(CPACK_NSIS_INSTALLED_ICON_NAME "${CMAKE_PROJECT_NAME}.exe")
 set(CPACK_NSIS_CREATE_ICONS_EXTRA
         "${CPACK_NSIS_CREATE_ICONS_EXTRA}
         SetOutPath '\$INSTDIR'
-        CreateShortCut '\$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\${CMAKE_PROJECT_NAME}.lnk' \
+        CreateShortCut '\$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\DuoShine.lnk' \
             '\$INSTDIR\\\\${CMAKE_PROJECT_NAME}.exe' '--shortcut'
         ")
 set(CPACK_NSIS_DELETE_ICONS_EXTRA
         "${CPACK_NSIS_DELETE_ICONS_EXTRA}
-        Delete '\$SMPROGRAMS\\\\$MUI_TEMP\\\\${CMAKE_PROJECT_NAME}.lnk'
+        Delete '\$SMPROGRAMS\\\\$MUI_TEMP\\\\DuoShine.lnk'
         ")
 
 # Checking for previous installed versions
 set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL "ON")
 
-set(CPACK_NSIS_HELP_LINK "https://docs.lizardbyte.dev/projects/sunshine/latest/md_docs_2getting__started.html")
-set(CPACK_NSIS_URL_INFO_ABOUT "${CMAKE_PROJECT_HOMEPAGE_URL}")
-set(CPACK_NSIS_CONTACT "${CMAKE_PROJECT_HOMEPAGE_URL}/support")
+# duoshine: questions about it go to its own pages, not to LizardByte
+set(CPACK_NSIS_HELP_LINK "https://github.com/DerekDefense/DuoShine/blob/main/docs/guide.md")
+set(CPACK_NSIS_URL_INFO_ABOUT "https://github.com/DerekDefense/DuoShine")
+set(CPACK_NSIS_CONTACT "https://github.com/DerekDefense/DuoShine/issues")
 
 set(CPACK_NSIS_MENU_LINKS
-        "https://docs.lizardbyte.dev/projects/sunshine" "Sunshine documentation"
-        "https://app.lizardbyte.dev" "LizardByte Web Site"
-        "https://app.lizardbyte.dev/support" "LizardByte Support")
+        "https://github.com/DerekDefense/DuoShine/blob/main/docs/guide.md" "DuoShine guide"
+        "https://docs.lizardbyte.dev/projects/sunshine" "Sunshine documentation")
 set(CPACK_NSIS_MANIFEST_DPI_AWARE true)

@@ -15,7 +15,7 @@ Every change to Sunshine's own files is marked `duoshine` in a comment. `git dif
 | `steamos/` | the package: installer, `duoshine` command, virtual screen, patch for Gamescope |
 | `decky/` | the panel in Gaming Mode |
 | `windows/` | the virtual display on Windows |
-| `scripts/duoshine/` | building and testing. The workflows only call these scripts. `make_icon.py` draws the icon |
+| `scripts/duoshine/` | building and testing. The workflows only call these scripts. `make_icon.py` draws the icon in every form |
 | `SUNSHINE.json` | the Sunshine version DuoShine is based on, and the security fixes brought over since |
 
 ## Test coverage
@@ -35,9 +35,9 @@ Every change to Sunshine's own files is marked `duoshine` in a comment. `git dif
 | Updating from 1.0.0, installing, pairing, uninstalling | GitHub, on every change |
 | Network traffic | GitHub, on every change |
 | Sunshine's own tests | GitHub, on every change. Those that need a mouse or a graphics card are skipped |
-| Windows: installing with and without Sunshine, keeping settings, uninstalling, returning to Sunshine | GitHub's Windows Server 2025, silent installation |
+| Windows: installing with and without Sunshine, updating from 1.0.1, name and icon, keeping settings, uninstalling, returning to Sunshine | GitHub's Windows Server 2025, silent installation |
 
-**Not covered:** SteamOS hardware, hardware encoders, capture through DMA-BUF, games that output HDR themselves, a controller's rumble, lights and motion, the panel inside Steam, and streaming from Windows.
+**Not covered:** SteamOS hardware, hardware encoders, capture through DMA-BUF, games that output HDR themselves, a controller's rumble, lights and motion, the panel inside Steam, the icon beside the clock on Windows, and streaming from Windows.
 
 ## Building
 
@@ -115,8 +115,9 @@ The six security fixes of September 2026 differ from Sunshine's commits only in 
 - **DuoShine rarely ends in the first second,** in 1 of 120 first starts of version 1.0.0 and in none of 120 of 1.0.1 (run 51852560282). A thread accesses invalid memory while the main thread is still initialising. The cause isn't known. Virtual controllers are created at about that time.
 - **DuoShine doesn't start without PipeWire.** SteamOS always has it. Checking the result of `pw_thread_loop_new` in `src/platform/linux/pipewire.cpp` would fix it.
 - **Audio:** Sunshine uses PulseAudio's connection from two threads without its lock, which could end or freeze it as a game ended. DuoShine adds the lock (`lock_t` in `src/platform/linux/audio.cpp`).
-- **Windows:** DuoShine uses Sunshine's installer, with its name, folder, service and firewall rules. Three issues come from it:
+- **Windows:** DuoShine uses Sunshine's installer, with its folder, service, firewall rules and registry key, so that each replaces the other's program and keeps the settings. Four issues come from it:
   - Installed over an `.msi` version of Sunshine, the `.exe` leaves the old program in place without an error. Sunshine has to be uninstalled first.
   - `update-path.bat remove` turns a `\` at the end of PATH into `"`.
+  - Installed over Sunshine, it says "DuoShine is already installed" and offers to uninstall the old version. That is Sunshine.
   - Uninstalled silently, the folder stays, with `config` in it.
 - **Gamescope of Ubuntu 26.04** hangs with PipeWire 1.6 when it is captured. Valve has fixed this since.

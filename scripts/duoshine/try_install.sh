@@ -43,6 +43,8 @@ bash steamos/install.sh "$package" | tail -4
 check "the new one runs" 'answers && [[ $(duoshine version) == "$(tar -xOzf "$package" share/VERSION)" && $(duoshine status) == *version* ]]'
 no_password() { ! grep -rqF -e "$1" -e '"salt"' -e '"password"' "$config" && [[ -n $1 && ! -e $config/local.json ]]; }
 now=$(password)
+entry=$HOME/.local/share/applications/duoshine.desktop
+check "the app menu has its entry, whose program and icon are there" 'desktop-file-validate "$entry" && [[ -x $(sed -nE "s/^Exec=\"(.*)\" open$/\1/p" "$entry") && -s $(sed -n "s/^Icon=//p" "$entry") ]]'
 check "no password and no hash of one is left on the disk" 'no_password "$old" && no_password "$now"'
 check "the paired devices and the settings are the same" '[[ $(devices) == "$before" ]] && grep -q "# mine" "$config/sunshine.conf"'
 check "duoshine web shows a password that works, and the old one doesn't" '[[ -n $now && $(login "$now") == 200 && $(login "$old") == 401 ]]'
@@ -60,7 +62,7 @@ echo y | duoshine extras dualsense | tail -1
 said=$(duoshine uninstall </dev/null)
 check "uninstalling without a terminal leaves the DualSense file and says so" '[[ -e $rules && $said == *"sudo rm $rules"* ]]'
 
-nothing_left() { [[ ! -e $at && ! -e $config && ! -e $memory && ! -e $HOME/.local/bin/duoshine ]] && ! systemctl --user is-active --quiet duoshine.service; }
+nothing_left() { [[ ! -e $at && ! -e $config && ! -e $memory && ! -e $HOME/.local/bin/duoshine && ! -e $entry ]] && ! systemctl --user is-active --quiet duoshine.service; }
 check "and nothing else" nothing_left
 echo "== afresh"
 bash steamos/install.sh "$package" | tail -4; answers

@@ -19,7 +19,7 @@ cp build-steamos/sunshine "$p/bin/"; strip "$p/bin/sunshine"; patchelf --remove-
 echo "${DUOSHINE_VERSION:-test build $(git rev-parse --short=8 HEAD)}" >"$p/share/VERSION"
 [[ -z $gamescope ]] || tar -xzf "$gamescope" -C "$p"
 cp steamos/{duoshine,duoshine-games,duoshine-check,duoshine-extras,duoshine-filter,duoshine-screen,duoshine-pair,duoshine-update} "$p/bin/"
-cp steamos/duoshine.service "$p/share/"
+cp steamos/duoshine.{service,desktop,png} "$p/share/"
 DESTDIR=$out/install cmake --install build-steamos >/dev/null
 cp -r "$out/install/duoshine/share/sunshine" "$p/share/"
 cp SUNSHINE.json LICENSE "$p/share/"; cp third-party/pyrowave/LICENSE "$p/share/LICENSE-pyrowave"

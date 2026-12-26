@@ -59,13 +59,13 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with: { name: duoshine-windows, path: out }
 
-  # On three fresh Windows machines: without Sunshine, and with the official one, from each of its two installers.
+  # On four fresh Windows machines: without Sunshine, with the official one from each of its two installers, and with an older DuoShine.
   try:
     needs: build
     strategy:
       fail-fast: false
       matrix:
-        before: [none, exe, msi]
+        before: [none, exe, msi, duoshine]
     runs-on: windows-2025
     timeout-minutes: 20
     steps:

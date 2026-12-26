@@ -14,7 +14,7 @@ Sunshine includes further software, in [`third-party`](third-party), each under 
 
 ## Changes
 
-- **Sunshine:** modified since 24 December 2026. Changes to its files are marked `duoshine` in a comment, and `git diff v2026.516.143833 -- src` shows them all, once Sunshine's tags are fetched. [`SUNSHINE.json`](SUNSHINE.json) lists the security fixes brought over from later versions. Files that only concern LizardByte's own website, translations, Docker images and automation were removed.
+- **Sunshine:** modified since 24 December 2026. Changes to its files are marked `duoshine` in a comment, and `git diff v2026.516.143833 -- src` shows them all, once Sunshine's tags are fetched. [`SUNSHINE.json`](SUNSHINE.json) lists the security fixes brought over from later versions. DuoShine's icon takes the place of Sunshine's in the program, under the same file names. Files that only concern LizardByte's own website, translations, Docker images and automation were removed.
 - **Gamescope:** modified in December 2026 by [`own-screen.patch`](steamos/gamescope/own-screen.patch), which adds HDR capture and a virtual screen that can change its size. SteamOS's own Gamescope is not changed.
 
 ## Source code of releases

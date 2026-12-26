@@ -33,7 +33,7 @@ check "it runs again" answers
 
 echo "== duoshine uninstall"
 duoshine uninstall
-check "nothing is left" '[[ ! -e $at && ! -e $config && ! -e $unit && ! -e $HOME/.local/bin/duoshine ]]'
+check "nothing is left" '[[ ! -e $at && ! -e $config && ! -e $unit && ! -e $HOME/.local/bin/duoshine && ! -e $HOME/.local/share/applications/duoshine.desktop ]]'
 check "and nothing runs" '! systemctl --user is-active --quiet duoshine.service && ! pgrep -f duoshine/bin/sunshine >/dev/null'
 
 echo "== who made the files"

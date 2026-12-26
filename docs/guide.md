@@ -24,6 +24,7 @@ If the terminal doesn't know `duoshine`, use `~/.local/bin/duoshine`.
 | `duoshine games on`, `off` | shows your Steam games one by one, or only Gaming Mode |
 | `duoshine address` | shows the PC's address, if the device doesn't find it |
 | `duoshine web` | shows the name and password for all settings at https://localhost:47990. The password changes at every start |
+| `duoshine open` | opens the settings page in Desktop Mode, with the name and password beside it. **DuoShine** in the app menu does the same |
 | `duoshine screen on`, `off` | turns the [virtual screen with HDR](#hdr-and-the-virtual-screen) on or off |
 | `duoshine extras` | shows the [optional extra](#dualsense) |
 | `duoshine check` | shows what the PC supports. Changes nothing |
@@ -80,7 +81,7 @@ It adds one system rule, which needs your password, and explains it first. `duos
 
 ### Desktop Mode
 
-DuoShine captures Gaming Mode. To stream the desktop too, open the settings (`duoshine web`) and choose another capture method under *Configuration, Audio/Video*. The one for Gaming Mode is `gamescope`.
+DuoShine captures Gaming Mode. To stream the desktop too, open the settings (**DuoShine** in the app menu) and choose another capture method under *Configuration, Audio/Video*. The one for Gaming Mode is `gamescope`.
 
 ## Windows
 
@@ -114,17 +115,17 @@ DuoShine has its own settings and identity. Your devices show it as another PC, 
 
 ### On Windows
 
-DuoShine replaces Sunshine. It uses the same folder and service, and appears as "Sunshine" in the list of installed apps.
+DuoShine replaces Sunshine. It uses the same folder and service.
 
 1. Uninstall Sunshine in *Settings, Apps*. If you are asked whether to delete its folder, choose **No** to keep your settings, password and paired devices. This step is important if Sunshine was installed from an `.msi` file: otherwise its program stays in place.
 2. Install DuoShine.
 
-To return, uninstall "Sunshine" (which is now DuoShine), choose **No** again, and install Sunshine. To remove everything, delete `C:\Program Files\Sunshine` after uninstalling.
+To return, uninstall DuoShine, choose **No** again, and install Sunshine. To remove everything, delete `C:\Program Files\Sunshine` after uninstalling.
 
 ## Updating and uninstalling
 
 - **SteamOS:** `duoshine update` and `duoshine uninstall`. Uninstalling removes the program, its settings and its pairings. Remove the panel in Decky's own list.
-- **Windows:** install the new version over the old one, or uninstall "Sunshine" in *Settings, Apps*.
+- **Windows:** install the new version over the old one, or uninstall DuoShine in *Settings, Apps*. Versions before 1.0.2 are called "Sunshine" there.
 
 DuoShine never updates by itself.
 
