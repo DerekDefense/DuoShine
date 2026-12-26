@@ -127,6 +127,7 @@ TEST(DuoShineSignatureTest, TakesOnlyWhatItsMakerSigned) {
   EXPECT_FALSE(read(list, proof.substr(0, proof.size() / 2), KEY, "1.2.0"));
   EXPECT_FALSE(read(LISTS.at("for something else").first, LISTS.at("for something else").second, KEY, "1.2.0"));
   EXPECT_FALSE(read(LISTS.at("of another app").first, LISTS.at("of another app").second, KEY, "1.2.0"));
+  EXPECT_FALSE(read(LISTS.at("of another owner").first, LISTS.at("of another owner").second, KEY, "1.2.0"));
 }
 
 TEST(DuoShineVersionTest, KeepsWhatChangedAndLeavesOutHowToInstall) {

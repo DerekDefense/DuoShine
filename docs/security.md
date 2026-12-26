@@ -59,7 +59,7 @@ ssh-keygen -Y verify -f allowed -I DerekDefense -n duo-release -s checksums.txt.
 sha256sum -c --ignore-missing checksums.txt
 ```
 
-The first answer has to be *Good "duo-release" signature for DerekDefense*, the second the file's name and *OK*. On Windows, the first two commands work in the Command Prompt if you leave out the quotation marks. Then compare what `certutil -hashfile duoshine-windows-installer.exe SHA256` says with `checksums.txt`.
+The first answer has to be *Good "duo-release" signature for DerekDefense*, the second the file's name and *OK*. The first line of `checksums.txt` has to name `DerekDefense/DuoShine` and the version. On Windows, the first two commands work in the Command Prompt if you leave out the quotation marks. Then compare what `certutil -hashfile duoshine-windows-installer.exe SHA256` says with `checksums.txt`.
 
 [GitHub's CLI](https://cli.github.com) also confirms that a file was built by GitHub from this source:
 

@@ -44,7 +44,7 @@ if [[ -f $work/checksums.txt.sig ]]; then # from 1.2.0 on
 	check "signed by its maker" 'ssh-keygen -Y verify -f "$work.allowed" -I DerekDefense -n duo-release -s "$work/checksums.txt.sig" <"$work/checksums.txt"'
 	check "every file is the one on the list" '(cd "$work" && grep -v "^#" checksums.txt | sha256sum -c --strict)'
 else commit=$(gh api "repos/DerekDefense/DuoShine/commits/v$version" --jq '.parents[0].sha'); fi
-# With the same questions that `sign` asks before it signs
+# With the same questions that DuoSign asks before it signs
 built() { gh attestation verify "$1" --repo DerekDefense/DuoShine --signer-workflow DerekDefense/DuoShine/.github/workflows/release.yml --source-ref refs/heads/main --source-digest "$2" --deny-self-hosted-runners; }
 for file in "$work"/*; do
 	[[ $file == *.sig ]] || check "${file##*/}: built by GitHub from ${commit:0:7}" 'built "$file" "$commit" >"$work.said" 2>&1 || { cat "$work.said"; false; }'

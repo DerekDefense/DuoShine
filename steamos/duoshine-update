@@ -25,7 +25,7 @@ installer() { # of VERSION, on the standard output. Otherwise the reason is ther
 			curl -fsL --proto =https -m 60 -o "$file" "https://github.com/$repository/releases/download/v$1/$file" || { echo "$file of $1 couldn't be fetched. Nothing was changed."; exit 1; }
 		done
 		sed -n 's/^ssh-ed25519 /DerekDefense &/p' "$keys" >allowed
-		ssh-keygen -Y verify -f allowed -I DerekDefense -n duo-release -s checksums.txt.sig <checksums.txt >/dev/null 2>&1 && [[ $(head -1 checksums.txt) == "# DuoShine $1" ]] &&
+		ssh-keygen -Y verify -f allowed -I DerekDefense -n duo-release -s checksums.txt.sig <checksums.txt >/dev/null 2>&1 && [[ $(head -1 checksums.txt) == "# $repository $1" ]] &&
 			grep -qxF "$(sha256sum install.sh)" checksums.txt && grep -qx "VERSION=$1" install.sh || { echo "DuoShine $1 isn't signed by DuoShine's maker. Nothing was changed. Don't install it by hand either."; exit 1; }
 		cat install.sh
 	); code=$?; rm -rf "$folder"; return $code

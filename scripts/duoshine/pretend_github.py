@@ -30,7 +30,7 @@ HOSTS = ["api.github.com", "github.com", "release-assets.githubusercontent.com"]
 run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-keyout", "web-key.pem", "-out", "web.pem", "-config", "web.cnf")
 run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "pretend releases", "-f", "key")
 sums = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(release.iterdir())}
-(release / "checksums.txt").write_text(f"# DuoShine {version}\n# made from {'0' * 40}\n" + "".join(f"{s}  {n}\n" for n, s in sums.items()), newline="\n")
+(release / "checksums.txt").write_text(f"# DerekDefense/DuoShine {version}\n# made from {'0' * 40}\n" + "".join(f"{s}  {n}\n" for n, s in sums.items()), newline="\n")
 run("ssh-keygen", "-q", "-Y", "sign", "-f", "key", "-n", "duo-release", "release/checksums.txt")
 
 

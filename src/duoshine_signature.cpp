@@ -131,7 +131,7 @@ namespace duoshine::signature {
   std::optional<std::map<std::string, std::string>> read(const std::string &list, const std::string &signature, const std::string &keys, const std::string &version) {
     std::istringstream lines {list};
     std::string line;
-    if (!is_signed(list, signature, keys) || !std::getline(lines, line) || line != "# DuoShine " + version) {
+    if (!is_signed(list, signature, keys) || !std::getline(lines, line) || line != "# DerekDefense/DuoShine " + version) {
       return std::nullopt;
     }
     std::map<std::string, std::string> sums;

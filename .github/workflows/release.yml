@@ -1,7 +1,7 @@
 name: Release
 
 # Prepares a numbered DuoShine, when someone starts it by hand: Actions, Release, Run workflow. The result is a draft that nobody
-# else sees. `sign`, on the computer of the person who has the key, checks where it comes from, signs it and publishes it
+# else sees. DuoSign, on the Mac of the person who has the key, checks where it comes from, signs it and publishes it
 # (docs/development.md). Until then a number can be prepared again. What was published under it stays as it is.
 #
 # It builds `main` from nothing and puts it through every trial. Then it writes the version and the package's checksum into
@@ -81,7 +81,7 @@ jobs:
           sed -i -E "s/^VERSION=.*/VERSION=$VERSION/; s/^SHA256=.*/SHA256=$sum/" steamos/install.sh
           grep -qx "VERSION=$VERSION" steamos/install.sh && grep -qx "SHA256=$sum" steamos/install.sh
           cp steamos/install.sh files/
-          (cd files && sums=$(sha256sum -- *) && { echo "# DuoShine $VERSION"; echo "# made from $GITHUB_SHA"; echo "$sums"; } >checksums.txt); cat files/checksums.txt
+          (cd files && sums=$(sha256sum -- *) && { echo "# $GITHUB_REPOSITORY $VERSION"; echo "# made from $GITHUB_SHA"; echo "$sums"; } >checksums.txt); cat files/checksums.txt
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with: { subject-path: "files/*" }
       - run: |
