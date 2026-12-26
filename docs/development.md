@@ -15,7 +15,7 @@ Every change to Sunshine's own files is marked `duoshine` in a comment. `git dif
 | `steamos/` | the package: installer, `duoshine` command, virtual screen, patch for Gamescope |
 | `decky/` | the panel in Gaming Mode |
 | `windows/` | the virtual display on Windows |
-| `scripts/duoshine/` | building and testing. The workflows only call these scripts |
+| `scripts/duoshine/` | building and testing. The workflows only call these scripts. `make_icon.py` draws the icon |
 | `SUNSHINE.json` | the Sunshine version DuoShine is based on, and the security fixes brought over since |
 
 ## Test coverage

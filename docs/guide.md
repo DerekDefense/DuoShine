@@ -41,7 +41,10 @@ With [Decky Loader](https://decky.xyz) installed:
 2. Choose *Developer, Install Plugin from ZIP File*.
 3. Choose `~/.local/share/duoshine/share/DuoShine-decky.zip`.
 
-![The panel during a game, and while pairing](images/duoshine-panel.jpg)
+<p>
+  <img src="images/duoshine-panel-playing.png" width="320" alt="The panel while playing: size, frame rate, codec and switches">
+  <img src="images/duoshine-panel-pairing.png" width="320" alt="The panel while pairing: the device that asks, and a keypad for its PIN">
+</p>
 
 *Preview of the panel. Its look inside Steam may differ slightly.*
 

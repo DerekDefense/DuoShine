@@ -1,3 +1,4 @@
+<p align="center"><img src="docs/images/duoshine-icon.png" width="112" alt=""></p>
 <h1 align="center">DuoShine</h1>
 <p align="center">Stream your PC games from SteamOS and Windows to iPhone Duo, iPad Pro and every Moonlight client.</p>
 <p align="center">
@@ -6,7 +7,11 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-blue" alt="Licence: GPL-3.0"></a>
 </p>
 
+![The same game on an iPhone Duo, folded and unfolded, and on an iPad Pro, each at its exact size](docs/images/duoshine-shapes.jpg)
+
 DuoShine is a modified version of [Sunshine](https://github.com/LizardByte/Sunshine), the game streaming server for Moonlight. It is made for SteamOS's Gaming Mode and for [DuoLight](https://github.com/DerekDefense/DuoLight), a client for iPhone Duo and iPad Pro, and works with all Moonlight clients.
+
+<sub>Illustration with DuoLight's sample scene.</sub>
 
 ## Features
 
@@ -25,6 +30,15 @@ What DuoShine adds to Sunshine:
 | Games in the shape of your device | ✓ | with a [virtual display](docs/guide.md#a-screen-in-the-shape-of-your-device) |
 | PyroWave | ✓ | |
 | Panel in Gaming Mode | ✓ | |
+
+### The panel in Gaming Mode
+
+<p>
+  <img src="docs/images/duoshine-panel-playing.png" width="250" alt="The panel while playing: size, frame rate, codec and switches">
+  <img src="docs/images/duoshine-panel-pairing.png" width="250" alt="The panel while pairing: the device that asks, and a keypad for its PIN">
+</p>
+
+<sub>Preview of the panel. Its look inside Steam may differ slightly.</sub>
 
 ## Project status
 
