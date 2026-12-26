@@ -68,6 +68,16 @@ set(CPACK_NSIS_DELETE_ICONS_EXTRA
 # Checking for previous installed versions
 set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL "ON")
 
+# duoshine: if the one before can't be uninstalled, CMake's installer says so and waits for a click. When DuoShine updates itself, nobody
+# sees that, and the PC would be left with neither. So a silent installer goes on instead, and puts its files over the old ones.
+file(READ "${CMAKE_ROOT}/Modules/Internal/CPack/NSIS.template.in" nsis_template)
+string(REPLACE "uninst_failed:\n" "uninst_failed:\n  IfSilent inst\n" nsis_changed "${nsis_template}")
+if(nsis_changed STREQUAL nsis_template)
+    message(FATAL_ERROR "CMake's NSIS.template.in has changed. See cmake/packaging/windows_nsis.cmake")
+endif()
+file(WRITE "${CMAKE_BINARY_DIR}/nsis/NSIS.template.in" "${nsis_changed}")
+set(CPACK_MODULE_PATH "${CMAKE_BINARY_DIR}/nsis")
+
 # duoshine: questions about it go to its own pages, not to LizardByte
 set(CPACK_NSIS_HELP_LINK "https://github.com/DerekDefense/DuoShine/blob/main/docs/guide.md")
 set(CPACK_NSIS_URL_INFO_ABOUT "https://github.com/DerekDefense/DuoShine")

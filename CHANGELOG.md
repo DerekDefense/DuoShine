@@ -6,6 +6,7 @@ Changes in Sunshine itself are in [Sunshine's releases](https://github.com/Lizar
 
 - Security: releases are signed by their maker, with a key that isn't on GitHub. From this version on, DuoShine offers and installs only versions that have this signature, so control of the GitHub account isn't enough to change what is installed.
 - **SteamOS:** the installer is one of the release's files, and is on the signed list too.
+- **Windows:** if the version before can't be uninstalled, an update goes on all the same, instead of waiting for a click that nobody can give.
 
 ## 1.1.0 (26 December 2026)
 
