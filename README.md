@@ -52,7 +52,7 @@ DuoShine is tested automatically on virtual machines and containers, with a real
 In Desktop Mode, open Konsole:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/DerekDefense/DuoShine/v1.0.2/steamos/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/DerekDefense/DuoShine/v1.1.0/steamos/install.sh | bash
 ```
 
 DuoShine is installed in your home folder and needs no password. It starts with the PC and runs beside Gaming Mode. If Sunshine is already running, [turn it off first](docs/guide.md#switching-from-sunshine).
