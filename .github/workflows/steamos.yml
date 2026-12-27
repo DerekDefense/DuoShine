@@ -126,7 +126,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          repository: DerekDefense/DuoLight # its default branch
+          repository: DerekDefense/DuoLight
+          ref: 2283879d937175d5e00dd2c7aeae99e673f0b676 # DuoLight 1.1.1, the first that changes the codec in a running stream
           persist-credentials: false
       - run: |
           apt-get update -qq && apt-get install -y -qq libssl-dev libexpat1-dev libopus-dev >/dev/null

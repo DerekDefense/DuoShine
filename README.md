@@ -18,7 +18,7 @@ DuoShine is a modified version of [Sunshine](https://github.com/LizardByte/Sunsh
 What DuoShine adds to Sunshine:
 
 - **Games in the shape of your device.** In Gaming Mode, games are drawn at the exact size of the device's screen, also when it is folded or unfolded during a game.
-- **Settings that change while you play.** Size, frame rate, bitrate and error correction change without reconnecting.
+- **Settings that change while you play.** Size, frame rate, bitrate, codec, HDR and 4:4:4 change without reconnecting.
 - **HDR from Gaming Mode,** with an optional virtual screen.
 - **[PyroWave](https://github.com/Themaister/pyrowave),** a codec with very low delay at high bitrates, and 4:4:4 colour on graphics cards whose encoders don't offer it.
 - **A panel in Gaming Mode** for pairing, status and quick settings, with [Decky Loader](https://decky.xyz).
