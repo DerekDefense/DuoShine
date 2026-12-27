@@ -186,6 +186,7 @@ jobs:
       - run: sudo scripts/duoshine/try_address.sh
       - run: scripts/duoshine/try_avahi.sh
       - run: scripts/duoshine/try_games.py
+      - run: scripts/duoshine/try_wake.sh
 
   # Does DuoShine end an ordinary Gamescope, one without DuoShine's own lock, as SteamOS has it? By hand, because it takes an hour.
   measure:

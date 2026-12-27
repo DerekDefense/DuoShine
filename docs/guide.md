@@ -26,6 +26,7 @@ If the terminal doesn't know `duoshine`, use `~/.local/bin/duoshine`.
 | `duoshine web` | shows the name and password for all settings at https://localhost:47990. The password changes at every start |
 | `duoshine open` | opens the settings page in Desktop Mode, with the name and password beside it. **DuoShine** in the app menu does the same |
 | `duoshine screen on`, `off` | turns the [virtual screen with HDR](#hdr-and-the-virtual-screen) on or off |
+| `duoshine wake on`, `off` | sets whether your device can [wake the PC](#waking-the-pc). Without a word, it shows whether it can |
 | `duoshine extras` | shows the [optional extra](#dualsense) |
 | `duoshine check` | shows what the PC supports. Changes nothing |
 | `duoshine log` | shows the latest messages |
@@ -69,6 +70,18 @@ Run it in Desktop Mode and return to Gaming Mode, or use the switch in the panel
 - Shortly after a start, the change waits until Steam has run for a minute, because SteamOS resets Steam after several very short sessions.
 
 Without the virtual screen, streaming works in SDR and the TV keeps showing the game.
+
+### Waking the PC
+
+DuoLight can wake the PC from sleep with **Wake it**. This needs:
+
+- **a network cable** between the PC and your router. SteamOS's Wi-Fi can't be woken by DuoShine;
+- **the BIOS:** turn on *Wake on LAN*, sometimes called *Power on by PCI-E*, and turn off *ErP* or *Deep Sleep* if the PC has them;
+- **SteamOS:** before it sleeps, it takes the network card down unless the wired connection is set to wait for the signal. DuoShine sets this by itself, without interrupting the network. `duoshine wake` shows whether it worked.
+
+If SteamOS wants a password for the setting, run `duoshine wake on` in Konsole. If the connection already has a setting of its own, DuoShine leaves it alone. `duoshine wake off`, or *Wake from DuoLight* in the panel, puts back what was there, and so does uninstalling.
+
+A PC that was shut down is another matter: whether it can be started this way depends on its BIOS and on SteamOS.
 
 ### DualSense
 

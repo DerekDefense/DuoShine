@@ -1,0 +1,82 @@
+#!/bin/bash
+# Lets a paired device wake this PC from sleep. The BIOS has to allow it, and that isn't all: before SteamOS sleeps, it takes the
+# network card down, unless the wired connection is set to wait for the signal. This sets it. The setting belongs to SteamOS's
+# network service, takes effect without interrupting the network, and is the only thing DuoShine changes outside the home folder.
+#   duoshine wake on | off    on unless you turn it off. off puts back what was there
+#   duoshine wake             whether this PC can be woken
+# Only a connection that nobody has set is changed, and only without a password. Otherwise it is left as it is.
+set -uo pipefail
+: "${HOME:?}"
+export LC_ALL=C
+CONFIG=$HOME/.config/duoshine CARDS=${DUOSHINE_CARDS:-/sys/class/net} KEY=802-3-ethernet.wake-on-lan
+OFF=$CONFIG/no-wake MINE=$CONFIG/wake-set # what was turned off, and the connections DuoShine has set
+
+# The wired connections in use, on network cards that exist: connection, card
+wired() {
+	nmcli -t -f TYPE,DEVICE,UUID connection show --active 2>/dev/null | while IFS=: read -r type card id; do
+		[[ $type != 802-3-ethernet || ! -e $CARDS/$card/device ]] || echo "$id $card"
+	done
+}
+now() { nmcli -g $KEY connection show uuid "$1" 2>/dev/null; }
+# Asked first, because SteamOS would otherwise show a password dialog out of nowhere.
+free() { [[ $(nmcli -t -f PERMISSION,VALUE general permissions 2>/dev/null | sed -n 's/^org\.freedesktop\.NetworkManager\.settings\.modify\.system://p') == yes ]]; }
+change() { # connection, card, value, and `sudo` if it takes that
+	${4:-} nmcli connection modify uuid "$1" $KEY "$3" </dev/null >/dev/null 2>&1 && { ${4:-} timeout 20 nmcli device reapply "$2" </dev/null >/dev/null 2>&1 || true; }
+}
+set_all() { # `sudo`, or nothing
+	local id card
+	mkdir -p "$CONFIG"
+	while read -r id card; do
+		[[ $(now "$id") == default ]] || continue
+		change "$id" "$card" magic "${1:-}" || return 1
+		grep -qxF "$id" "$MINE" 2>/dev/null || echo "$id" >>"$MINE"
+	done < <(wired)
+}
+
+# One word: on, off, password (SteamOS wants one), card (it doesn't take part), other (somebody chose something else), none (no cable)
+state() {
+	local id card any=none
+	[[ ! -e $OFF ]] || { echo off; return; }
+	while read -r id card; do
+		case $(now "$id") in
+		*magic*) if [[ $(cat "$CARDS/$card/device/power/wakeup" 2>/dev/null) == enabled ]]; then echo on; return; else any=card; fi ;;
+		default) any=$(free && echo waiting || echo password) ;;
+		*) any=other ;;
+		esac
+	done < <(wired)
+	echo "$any"
+}
+tell() { # the state, if it is known already
+	case ${1:-$(state)} in
+	on) echo "This PC can be woken from sleep, if its BIOS allows it. Look there for Wake on LAN." ;;
+	off) echo "Turned off." ;;
+	password) echo "SteamOS wants your password for this. In Desktop Mode, open Konsole and run: duoshine wake on" ;;
+	card) echo "The network card doesn't take the setting, so this PC can't be woken." ;;
+	other) echo "The wired connection has a setting of its own for waking, which DuoShine leaves alone." ;;
+	waiting) echo "Not set yet. DuoShine sets it within five minutes." ;;
+	*) echo "No network cable is in use. Waking works by cable only." ;;
+	esac
+}
+
+case ${1:-} in
+keep) [[ -e $OFF ]] || ! free || set_all ;; # while DuoShine runs, as a cable may be plugged in later
+on)
+	rm -f "$OFF"
+	if free; then set_all
+	elif [[ -t 0 && $(state) == password ]]; then echo "SteamOS wants your password to change the wired connection."; set_all sudo; fi
+	tell ;;
+off | back) # back: for uninstalling
+	mkdir -p "$CONFIG"; [[ $1 == back ]] || touch "$OFF"
+	how=$(free || { [[ -t 0 ]] && echo sudo; })
+	if [[ -s $MINE ]]; then
+		while read -r id <&3; do
+			[[ $(now "$id") == magic ]] || continue
+			change "$id" "$(wired | sed -n "s/^$id //p")" default "$how" || { echo "The wired connection is still set to wake this PC. SteamOS wants your password to change it back."; exit 1; }
+		done 3<"$MINE"
+		rm -f "$MINE"
+	fi
+	[[ $1 == back ]] || tell ;;
+state) word=$(state); echo "$word"; tell "$word" ;; # for the panel
+"") tell ;;
+*) sed -n '5,7p' "$0" | sed 's/^# \?//' ;;
+esac

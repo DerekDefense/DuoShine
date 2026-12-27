@@ -75,7 +75,9 @@ gh attestation verify duoshine-steamos.tar.gz --repo DerekDefense/DuoShine
 
 ## Installation on SteamOS
 
-- Everything lives in the home folder and needs no administrator rights. The one exception is optional: `duoshine extras dualsense` adds a single udev rule and explains it first. `duoshine uninstall` offers to remove it.
+- Everything lives in the home folder and needs no administrator rights, with two exceptions:
+  - From version 1.3.1, DuoShine sets the wired connection to wait for a wake signal while the PC sleeps (`802-3-ethernet.wake-on-lan` in NetworkManager). It does so only where SteamOS allows it without a password, and only if nobody has set it before. Any device in your network can then wake the PC, which gives it no access. `duoshine wake off` and `duoshine uninstall` put it back.
+  - `duoshine extras dualsense` is optional. It adds a single udev rule and explains it first. `duoshine uninstall` offers to remove it.
 - The installer names one exact version and its checksum, and refuses any other file. If the new version doesn't start, the one before it is put back.
 - Nothing is installed without your yes. A new version is fetched from its own release, with the installer that carries its checksum. The installer has to be on the list that [DuoShine's maker signed](#who-signs).
 

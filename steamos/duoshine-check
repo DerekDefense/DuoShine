@@ -15,6 +15,7 @@ line "  after it ends" "$(grep -rhis "^Relogin=true" /etc/sddm.conf /etc/sddm.co
 line "PipeWire" "$(pipewire --version 2>/dev/null | sed -n 's/^Linked with libpipewire //p')"
 line "DuoShine's own Gamescope" "$(own=$HOME/.local/share/duoshine/gamescope/gamescope; if [[ ! -x $own ]]; then echo "not here"; elif "$own" --help >/dev/null 2>&1; then echo "runs on this SteamOS"; else echo "doesn't run on this SteamOS: $(ldd "$own" 2>&1 | grep -E 'not found' | head -3 | tr '\n' ' ')"; fi)"
 line "Devices find this PC" "$(if pgrep -f duoshine-announce >/dev/null; then echo "through DuoShine itself"; elif systemctl --user is-active --quiet duoshine.service && [[ -S /run/avahi-daemon/socket ]]; then echo "through Avahi"; else echo "no: DuoShine isn't running"; fi)"
+line "Can be woken from sleep" "$(bash "$HOME/.local/share/duoshine/bin/duoshine-wake")"
 echo; echo "Screens"
 for c in /sys/class/drm/card*-*; do
 	[[ -f $c/status && $(<"$c/status") == connected ]] || continue

@@ -10,6 +10,7 @@
 #   duoshine check             what this PC can do, for a report. Changes nothing
 #   duoshine report            writes all of that, and the log, into a file on the desktop, without names and addresses
 #   duoshine screen on | off   Gaming Mode on a screen made for your device, with HDR (restarts Gaming Mode, and asks first)
+#   duoshine wake on | off     whether your device can wake this PC from sleep, by cable. On unless you turn it off
 #   duoshine extras            optional steps that need your password, each explained first
 #   duoshine update            says which version is the newest, and asks before installing it
 #   duoshine update automatic on | off     looks for one once a day, and tells you. On unless you turn it off
@@ -76,6 +77,7 @@ run) # what the service starts
 	new_login || exit 1 # never without one: then anybody at this PC could choose it
 	python3 "$HERE/bin/duoshine-games" "$CONFIG" || true
 	(while sleep 300; do python3 "$HERE/bin/duoshine-games" "$CONFIG" >/dev/null 2>&1; done) & # a new game, or a cover that Steam fetched later
+	(sleep 15; while :; do bash "$HERE/bin/duoshine-wake" keep >/dev/null 2>&1; sleep 300; done) & # a cable may be plugged in later
 	python3 "$HERE/bin/duoshine-announce" "$CONFIG" & # ends with the service
 	cd "$HERE" || exit 1
 	# In Gaming Mode nobody has a terminal, so its answers are written down for `duoshine check` in Desktop Mode.
@@ -137,6 +139,7 @@ report) # for whoever has to find out what went wrong. The panel has a button fo
 	say "DuoShine report.txt is $([[ $where == */Desktop ]] && echo "on the desktop" || echo "in $where"), without names and addresses." ;;
 extras) exec bash "$HERE/bin/duoshine-extras" "${@:2}" ;;
 screen) exec bash "$HERE/bin/duoshine-screen" "${@:2}" ;;
+wake) exec bash "$HERE/bin/duoshine-wake" "${@:2}" ;;
 version) cat "$HERE/share/VERSION" 2>/dev/null || say "unknown" ;;
 update)
 	newer=/api/duoshine/update
@@ -158,6 +161,7 @@ uninstall)
 		[[ $answer != [yY]* ]] || bash "$HERE/bin/duoshine-extras" dualsense off >/dev/null
 	fi
 	systemctl --user disable --now $UNIT 2>/dev/null
+	[[ ! -s $CONFIG/wake-set ]] || bash "$HERE/bin/duoshine-wake" back
 	rm -f "$HOME/.config/systemd/user/$UNIT" "$HOME/.local/bin/duoshine" "$HOME/.local/share/applications/duoshine.desktop"; systemctl --user daemon-reload
 	rm -rf "${LOGIN:?}"
 	# Only ever these two folders, spelled out, and only if they are really ours.
@@ -166,5 +170,5 @@ uninstall)
 	else [[ ! -f $HOME/.config/duoshine/sunshine.conf ]] || rm -rf "${HOME:?}/.config/duoshine"; say "Gone, with its pairings and settings."; fi
 	[[ ! -d $HOME/homebrew/plugins/DuoShine ]] || say "The Decky panel is still there. Remove it in Decky's own list, under Plugins."
 	[[ ! -e $rules ]] || say "One optional file is left: sudo rm $rules" ;;
-*) sed -n '2,18p' "$0" | sed 's/^# \?//' ;;
+*) sed -n '2,19p' "$0" | sed 's/^# \?//' ;;
 esac

@@ -9,7 +9,7 @@ type Update = {
   available?: { version: string; prerelease: boolean; notes: string; skipped: boolean } | null;
   installing?: { version: string }; trouble?: string; refused?: string; failed?: string; cameFrom?: string;
 };
-type State = { installed: boolean; running?: boolean; address?: string; games?: boolean; streams?: Stream[]; pyrowave?: boolean; version?: string; screen?: string; why?: string };
+type State = { installed: boolean; running?: boolean; address?: string; games?: boolean; streams?: Stream[]; pyrowave?: boolean; version?: string; screen?: string; why?: string; wake?: string; wakeWhy?: string };
 
 const getState = callable<[], State>("state");
 const getWaiting = callable<[], Waiting[]>("waiting");
@@ -17,6 +17,7 @@ const pair = callable<[string, string], string>("pair");
 const run = callable<[boolean], void>("run");
 const restart = callable<[], void>("restart");
 const showGames = callable<[boolean], void>("show_games");
+const letWake = callable<[boolean], void>("let_wake");
 
 const report = callable<[], string>("report");
 const ownScreen = callable<[boolean], string>("own_screen");
@@ -244,6 +245,12 @@ const Panel: FC = () => {
             <ToggleField label="A screen for your device" description={state.why || "Gaming Mode at the device’s own size and speed, with HDR. The TV stays dark"} checked={!!state.screen && state.screen !== "off"}
               onChange={(on) => askForScreen(on)} />
           </PanelSectionRow>
+          {state.wake && !["none", "other"].includes(state.wake) && (
+            <PanelSectionRow>
+              <ToggleField label="Wake from DuoLight" description={["on", "off"].includes(state.wake) ? "Your device can wake this PC from sleep, if its BIOS allows Wake on LAN" : state.wakeWhy} checked={state.wake !== "off"}
+                onChange={async (on) => { setState({ ...state, wake: on ? "on" : "off" }); await letWake(on); refresh(); }} />
+            </PanelSectionRow>
+          )}
           <PanelSectionRow><ButtonItem layout="below" onClick={async () => { await restart(); refresh(); }}>Restart DuoShine</ButtonItem></PanelSectionRow>
           <PanelSectionRow><SaveReport /></PanelSectionRow>
         </PanelSection>

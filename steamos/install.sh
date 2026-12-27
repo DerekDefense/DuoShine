@@ -1,6 +1,6 @@
 #!/bin/bash
-# Installs or updates DuoShine on SteamOS, in the home folder only. No password, nothing outside your home, nothing in the
-# way of Gaming Mode. `duoshine uninstall` takes it all away.
+# Installs or updates DuoShine on SteamOS, in the home folder only. No password, and nothing in the way of Gaming Mode.
+# `duoshine uninstall` takes it all away.
 #
 # It installs exactly one version, the one named here, and only if the package is, to the last bit, the one that was released:
 # its checksum is written down here, in the source, and not beside the download. Both lines are filled in when a version is

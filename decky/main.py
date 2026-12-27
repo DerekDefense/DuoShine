@@ -49,8 +49,10 @@ class Plugin:
         except ValueError:
             status = {}
         config = pathlib.Path(decky.DECKY_USER_HOME) / ".config/duoshine"
+        wake, _, sentence = (await duoshine("wake", "state")).partition("\n")
         return {"installed": True, "running": status.get("running", True) and "error" not in status, "address": await duoshine("address"),
-                "games": not (config / "no-games").exists(), "streams": status.get("streams", []), "pyrowave": status.get("pyrowave", False), "version": status.get("version", ""), "screen": await duoshine("screen", "state"), "why": await duoshine("screen", "why")}
+                "games": not (config / "no-games").exists(), "streams": status.get("streams", []), "pyrowave": status.get("pyrowave", False), "version": status.get("version", ""), "screen": await duoshine("screen", "state"), "why": await duoshine("screen", "why"),
+                "wake": wake, "wakeWhy": sentence}
 
     async def update(self, word: str = "state", what: str = "") -> dict:
         """What DuoShine knows about new versions, after doing what the word says: check, install, skip, seen, automatic or prereleases."""
@@ -84,6 +86,9 @@ class Plugin:
 
     async def show_games(self, on: bool) -> None:
         await duoshine("games", "on" if on else "off")
+
+    async def let_wake(self, on: bool) -> None:
+        await duoshine("wake", "on" if on else "off", patience=30)
 
     async def report(self) -> str:
         """Writes everything that says what went wrong into a file, and says where it is."""
