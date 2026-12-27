@@ -63,13 +63,20 @@ if part screen; then echo "== a screen made for the device"
 # HDR=1 tries HDR too. That needs PyroWave, as the program's own HEVC has none, and a software driver that can do it: Mesa 25.2 can, 26.2 crashes.
 codec=hevc hdr=(); [[ -z ${HDR:-} ]] || { codec=pyrowave; hdr=(hdr=true peak=1600); }
 root() { DISPLAY=:0 xprop -root "$1" 2>/dev/null | sed -n 's/.* = "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p'; }
+game() { DISPLAY=:1 xwininfo -root | sed -n 's/^ *-geometry \([0-9x]*\).*/\1/p'; }
+# What Steam's resolution setting does, and again whenever a game starts. For a screen of 1336x940 it calls 1280x720 the native size.
+steam() { DISPLAY=:0 xprop -root -f GAMESCOPE_XWAYLAND_MODE_CONTROL 32c -set GAMESCOPE_XWAYLAND_MODE_CONTROL "1, $1, $2, 0"; sleep 1.5; }
 size() { DISPLAY=:0 xwininfo -root | sed -n 's/^ *-geometry \([0-9x]*\).*/\1/p'; }
 is() { [[ $2 == $3 ]] && echo "ok: $1: $2" || { echo "!! $1: $2, NOT $3"; fine=; }; }
 within() { local i; for ((i = 0; i < $1 * 5; i++)); do [[ $(size) == "$2" ]] && return; sleep 0.2; done; }
 own() { timeout "${1}" "$probe" play 127.0.0.1 game=Desktop codec=$codec speed=60 screen=1336x940 megabits=20 ownScreen=own "${@:2}"; }
 touch "$HOME/.config/duoshine/device-screen"; tv=3840x2160; within 8 $tv # the game before this has only just ended
-own 60 "${hdr[@]}" seconds=6 >/tmp/own.log 2>&1 & within 20 1336x940; sleep 3
-is "the size while playing" "$(size)" 1336x940; [[ -z ${HDR:-} ]] || is "HDR for games" "$(root GAMESCOPE_DISPLAY_SUPPORTS_HDR)" 1
+own 60 "${hdr[@]}" seconds=12 >/tmp/own.log 2>&1 & within 20 1336x940; sleep 3
+is "the size while playing" "$(size)" 1336x940; is "the size for games" "$(game)" 1336x940
+steam 1024 576; is "a smaller size chosen in Steam keeps the device's shape" "$(game)" 1024x720
+steam 1280 720; is "Steam's native size is the device's" "$(game)" 1336x940
+steam 3840 2160; is "a size left over from the TV is the device's" "$(game)" 1336x940
+ [[ -z ${HDR:-} ]] || is "HDR for games" "$(root GAMESCOPE_DISPLAY_SUPPORTS_HDR)" 1
 [[ -z ${HDR:-} ]] || is "how bright, for games" "$(edid-decode "$(root GAMESCOPE_DISPLAY_EDID_PATH)" 2>/dev/null | sed -n 's/.*Desired content max luminance: .*(\([0-9]*\)\..*/\1/p')" "1600"
 wait %%; tail -4 /tmp/own.log; within 8 "$tv"; sleep 1; is "every screen after leaving" "$(games)" "$before"
 [[ -z ${HDR:-} ]] || is "HDR arrives on the device" "$(grep -c 'event: hdr(true' /tmp/own.log)" 1

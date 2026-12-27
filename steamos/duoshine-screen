@@ -5,6 +5,7 @@
 #   duoshine screen off     DuoLight leaves the TV alone, and SteamOS's own Gaming Mode returns with its next start
 #   duoshine screen         which of the two it is, and why it went off if it did so by itself
 #   duoshine screen back    the TV gets the picture back now, whatever DuoLight says
+#   duoshine screen cancel  while it waits before a restart: changes nothing after all
 # Only Gamescope itself can change its screen, and SteamOS's doesn't. So from then on Gaming Mode is drawn by the Gamescope
 # that came with this DuoShine, on the TV too. In Desktop Mode it counts from the next time you return to Gaming Mode.
 #
@@ -19,6 +20,7 @@ HERE=$HOME/.local/share/duoshine
 SERVICE=gamescope-session.service TARGET=gamescope-session.target
 DROP=$HOME/.config/systemd/user/$SERVICE.d
 FLAG=$HOME/.config/duoshine/device-screen
+WAIT=$XDG_RUNTIME_DIR/duoshine-restart # when Gaming Mode will be restarted, for as long as that can be taken back
 OLD=$XDG_RUNTIME_DIR/duoshine-screen # until version 1.3.1 it was another switch, which kept the TV dark until the PC started anew
 
 gaming_mode() { systemctl --user is-active --quiet $SERVICE; }
@@ -35,15 +37,22 @@ sure() {
 }
 
 # SteamOS counts how often Steam stops within a minute of starting, and after three times in a row sets Steam up afresh.
-# So Steam is never stopped before its minute is over.
+# So Steam is never stopped before its minute is over. Comes before anything is changed, so that it can be cancelled.
 let_steam_settle() {
-	local started=/tmp/steamos-short-session-start left
-	systemctl --user is-active --quiet steam-launcher.service && [[ -e $started ]] || return 0
-	left=$((65 - $(date +%s) + $(date +%s -r "$started")))
+	local started=/tmp/steamos-short-session-start left due
+	gaming_mode && logs_in_again && systemctl --user is-active --quiet steam-launcher.service && [[ -e $started ]] || return 0
+	left=$((65 - $(date +%s) + $(date +%s -r "$started"))); ((left <= 65)) || left=65
 	((left > 0)) || return 0
-	echo "Steam has only just started. Waiting $left seconds, so that SteamOS doesn't take this for a fault."
-	sleep "$left"
+	echo "Steam has only just started. Gaming Mode restarts in $left seconds, so that SteamOS doesn't take this for a fault."
+	due=$(($(date +%s) + left)); echo $due >"$WAIT"
+	while (($(date +%s) < due)); do
+		sleep 1
+		[[ -e $WAIT ]] || { echo "Nothing was changed."; exit 0; }
+	done
+	rm -f "$WAIT"
 }
+# How many seconds are left of that
+waits() { local due; due=$(cat "$WAIT" 2>/dev/null) && [[ $due =~ ^[0-9]+$ ]] && ((due > $(date +%s))) && echo $((due - $(date +%s))); }
 
 # Ends the login. SteamOS's own way: the service itself refuses to be restarted by hand, but the target can be stopped, and
 # the login screen then starts Gaming Mode again. Only if it is set up to do that.
@@ -52,7 +61,6 @@ login_anew() {
 		echo "This PC doesn't log in again by itself. Switch to Desktop Mode and back to Gaming Mode to finish."
 		return
 	fi
-	let_steam_settle
 	systemctl --user --no-block stop $TARGET
 }
 
@@ -64,12 +72,14 @@ forget() {
 
 case ${1:-} in
 on)
+	if waits >/dev/null; then echo "Gaming Mode is about to restart already."; exit 0; fi
 	if [[ -f $FLAG ]] && in_use; then echo "It is on already."; exit 0; fi
 	systemctl --user cat $SERVICE >/dev/null 2>&1 || { echo "Gaming Mode isn't run the way DuoShine knows (no $SERVICE). Nothing was changed."; exit 1; }
 	[[ $(cat /tmp/steamos-short-session-tracker 2>/dev/null | wc -l) -lt 2 ]] || { echo "Steam has just ended early twice. Let it run for a minute first. Nothing was changed."; exit 1; }
 	[[ -x $HERE/gamescope/gamescope ]] || { echo "DuoShine's own Gamescope isn't here. Nothing was changed."; exit 1; }
 	"$HERE/gamescope/gamescope" --help >/dev/null 2>&1 || { echo "DuoShine's Gamescope doesn't run on this version of SteamOS. Nothing was changed."; exit 1; }
 	sure
+	let_steam_settle
 	forget
 	mkdir -p "$DROP" "${FLAG%/*}"
 	path=$(systemctl --user show-environment | sed -n 's/^PATH=//p')
@@ -80,16 +90,17 @@ on)
 	if gaming_mode; then login_anew; else echo "Ready. It counts from the next time you return to Gaming Mode."; fi ;;
 off)
 	[[ -f $FLAG || -f $OLD ]] || { echo "It is off already."; exit 0; }
-	dark=; if [[ -f $OLD ]] && gaming_mode; then dark=1; sure; fi
+	dark=; if [[ -f $OLD ]] && gaming_mode; then dark=1; sure; let_steam_settle; fi
 	forget
 	if [[ -n $dark ]]; then login_anew; else bash "$0" back; echo "DuoLight leaves the TV alone now. SteamOS's own Gaming Mode returns with its next start."; fi ;;
 back) ! in_use || GAMESCOPE_WAYLAND_DISPLAY=${GAMESCOPE_WAYLAND_DISPLAY:-gamescope-0} timeout 2 "$HERE/gamescope/gamescopectl" duoshine_screen tv >/dev/null 2>&1 ;;
+cancel) rm -f "$WAIT" ;;
 ended) # said by the session itself. Only if somebody wanted it to end is DuoShine's Gamescope still there at this moment.
 	in_use || exit 0
 	[[ -e $FLAG.trial ]] || rm -f "$FLAG.new"
 	rm -f "$FLAG.trial" "$FLAG.switching" "$FLAG.starts" ;;
 why) cat "$FLAG.why" 2>/dev/null ;; # for the panel
-state) if [[ -f $FLAG ]]; then in_use && echo on || echo restart; elif [[ -f $OLD ]]; then echo on; else echo off; fi ;;
+state) if waits >/dev/null; then echo "waiting $(waits)"; elif [[ -f $FLAG ]]; then in_use && echo on || echo restart; elif [[ -f $OLD ]]; then echo on; else echo off; fi ;;
 "")
 	if [[ ! -f $FLAG ]]; then echo "Off. DuoLight shows what is on the TV."; cat "$FLAG.why" 2>/dev/null
 	elif in_use; then echo "On. DuoLight can change the screen while you play."

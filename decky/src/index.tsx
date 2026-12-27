@@ -21,6 +21,8 @@ const letWake = callable<[boolean], void>("let_wake");
 
 const report = callable<[], string>("report");
 const ownScreen = callable<[boolean], string>("own_screen");
+const screenWait = callable<[], number>("screen_wait");
+const cancelScreen = callable<[], void>("cancel_screen");
 /** What DuoShine knows about new versions, after doing what the word says. */
 const update = callable<[string, string], Update>("update");
 
@@ -243,7 +245,7 @@ const Panel: FC = () => {
           </PanelSectionRow>
           <PanelSectionRow>
             <ToggleField label="Let DuoLight change the screen" checked={!!state.screen && state.screen !== "off"}
-              description={state.screen === "restart" ? "Counts from the next start of Gaming Mode" : state.why || "While you play, Gaming Mode has your device’s own size, speed and HDR. When you leave, the TV has it again"}
+              description={state.screen === "restart" ? "Counts from the next start of Gaming Mode" : state.screen?.startsWith("waiting") ? "Gaming Mode restarts in a moment" : state.why || "While you play, Gaming Mode has your device’s own size, speed and HDR. When you leave, the TV has it again"}
               onChange={(on) => askForScreen(on)} />
           </PanelSectionRow>
           {state.wake && !["none", "other"].includes(state.wake) && (
@@ -268,25 +270,41 @@ const SaveReport: FC = () => {
   return <ButtonItem layout="below" disabled={busy} description="What this PC can do and what went wrong, without names and addresses" onClick={save}>Save a report</ButtonItem>;
 };
 
-/** On restarts Gaming Mode once, so it is explained and asked first. Off ends nothing. */
-const askForScreen = async (on: boolean) => {
-  const change = async () => {
-    const answer = await ownScreen(on);
-    if (answer) toaster.toast({ title: "DuoShine", body: answer });
-  };
-  if (!on) return change();
-  showModal(
+/** What to say when it didn't work. */
+const changeScreen = async (on: boolean) => {
+  const answer = await ownScreen(on);
+  if (answer) toaster.toast({ title: "DuoShine", body: answer });
+};
+
+/**
+ * Turning it on restarts Gaming Mode once, so it is explained and asked first. The dialog stays until that happens. When Steam has
+ * only just started, that can take a minute, so it counts down, and Cancel leaves everything as it was.
+ */
+const ScreenQuestion: FC<{ closeModal?: () => void }> = ({ closeModal }) => {
+  const [busy, setBusy] = useState(false);
+  const [left, setLeft] = useState(0);
+  useEffect(() => {
+    if (!busy) return;
+    const look = async () => setLeft(await screenWait());
+    const first = setTimeout(look, 300), clock = setInterval(look, 1000);
+    return () => { clearTimeout(first); clearInterval(clock); };
+  }, [busy]);
+  return (
     <ConfirmModal
-      strTitle="Let DuoLight change the screen?"
-      strDescription={<>
+      closeModal={closeModal}
+      strTitle={!busy ? "Let DuoLight change the screen?" : left > 0 ? `Gaming Mode restarts in ${left} second${left === 1 ? "" : "s"}` : "Gaming Mode restarts now"}
+      strDescription={!busy ? <>
         <div>While you play, the TV is dark and Gaming Mode has a screen made for your device. When you leave, the TV has it again, and your game goes on.</div>
         <div style={{ marginTop: "0.8em" }}>DuoShine’s own version of the program that draws Gaming Mode takes over for this, on the TV too. If it ever fails, SteamOS’s own returns by itself.</div>
         <div style={{ marginTop: "0.8em" }}>Gaming Mode restarts once now. A running game is closed.</div>
-      </>}
-      strOKButtonText="Restart Gaming Mode"
-      onOK={change} />,
+      </> : left > 0 ? "Steam has only just started, and SteamOS takes a restart in its first minute for a fault. There is nothing you need to do. Until then you can cancel, and nothing is changed." : "This takes a few seconds."}
+      strOKButtonText={busy ? "Restarting…" : "Restart Gaming Mode"}
+      bOKDisabled={busy}
+      onOK={async () => { setBusy(true); await changeScreen(true); }}
+      onCancel={async () => { if (busy) await cancelScreen(); }} />
   );
 };
+const askForScreen = (on: boolean) => { if (on) showModal(<ScreenQuestion />); else changeScreen(false); };
 
 /** Two screens meeting at a fold. */
 const Icon: FC = () => (

@@ -62,6 +62,11 @@ crash() { older; systemctl --user kill --kill-whom=main -s KILL gamescope-sessio
 is_state() { check "$1: the switch says $2" "[[ \$(screen state) == $2 ]]"; }
 older; said=$(seated n "screen on"); sleep 2
 check "in a terminal 'on' asks, and a no changes nothing" '[[ $said == *"A running game is closed"*"Nothing was changed."* && $(screen state) == off ]]'; is "after the no" STOCK
+touch /tmp/steamos-short-session-start; screen on >/tmp/said & waiting=$!; sleep 3
+check "when Steam has only just started, it says how long it waits" '[[ $(screen state) =~ ^waiting\ [56][0-9]$ && $(</tmp/said) == *"restarts in 6"* && ! -e $flag ]]'
+check "a second 'on' doesn't restart it twice" '[[ $(screen on) == *"already"* ]]'
+begun=$SECONDS; screen cancel; wait $waiting; check "'cancel' changes nothing, and ends the wait at once" '((SECONDS - begun < 4)) && [[ $(</tmp/said) == *"Nothing was changed." && $(screen state) == off ]]'; is "after 'cancel'" STOCK
+touch -d '57 seconds ago' /tmp/steamos-short-session-start; screen on; is "after its first minute, by itself" OWN; screen off >/dev/null; again; is "off" STOCK
 older; screen on; is "after 'on'" OWN; is_state "after 'on'" on
 check "it was given SteamOS's own words and nothing else" '[[ $(grep "OWN " /tmp/ran | tail -1 | sed "s/.* --generate/--generate/; s/scripts=.*//; s/gamescope\.[^ ]*//g") == "$(grep "STOCK " /tmp/ran | tail -1 | sed "s/.* --generate/--generate/; s/scripts=.*//; s/gamescope\.[^ ]*//g")" ]]'
 check "it looks for scripts where SteamOS has them" 'grep -q "OWN .*scripts=/usr/share/gamescope/scripts:/etc/gamescope/scripts$" /tmp/ran && ! grep -q "STOCK .*scripts=/" /tmp/ran'

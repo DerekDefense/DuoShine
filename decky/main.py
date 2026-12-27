@@ -96,6 +96,14 @@ class Plugin:
         return answer.splitlines()[-1] if answer else "That didn't work."
 
     async def own_screen(self, on: bool) -> str:
-        """What went wrong, or nothing. It can wait a minute for Steam to settle."""
+        """What went wrong, or nothing. It can wait a minute for Steam to settle. Meanwhile screen_wait says how long, and cancel_screen ends it."""
         answer = await duoshine("screen", "on" if on else "off", patience=300)
         return answer.splitlines()[-1] if answer else ""
+
+    async def screen_wait(self) -> int:
+        """In how many seconds Gaming Mode restarts, while that can still be taken back. Otherwise 0."""
+        word, _, seconds = (await duoshine("screen", "state")).partition(" ")
+        return int(seconds) if word == "waiting" and seconds.isdigit() else 0
+
+    async def cancel_screen(self) -> None:
+        await duoshine("screen", "cancel")

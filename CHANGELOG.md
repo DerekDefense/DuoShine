@@ -2,6 +2,12 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
+## 1.4.0-beta.2 (27 December 2026)
+
+- Fixed: **SteamOS:** on the device's screen, games were 16:9 with bars at the sides, usually 1920 × 1080. Steam only knows the usual 16:9 sizes for a screen like this one, and sets one of them when a game starts. Now the size Steam calls *Native* is the device's own, and a smaller one keeps the device's shape.
+- Fixed: **SteamOS:** after turning on *Let DuoLight change the screen* shortly after a start, nothing seemed to happen for up to a minute. The panel now counts the seconds until Gaming Mode restarts and says why, and *Cancel* leaves everything as it was.
+- Version 0.5.1 of the panel for Decky.
+
 ## 1.4.0-beta.1 (27 December 2026)
 
 - **SteamOS:** DuoLight changes the screen. While you play on your device, Gaming Mode has a screen made for it, with its size, speed and HDR. When you leave, the TV has the picture again, and the game goes on all the while. Until now, Gaming Mode restarted for this, and the TV stayed dark until you switched back. To allow it, turn on *Let DuoLight change the screen* in the panel once, or run `duoshine screen on`. Needs DuoLight 1.3.0.

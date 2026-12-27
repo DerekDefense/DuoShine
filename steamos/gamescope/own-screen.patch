@@ -308,10 +308,10 @@ index 16e6536..0c44033 100644
  	/////////////////////////
 diff --git a/src/duoshine.cpp b/src/duoshine.cpp
 new file mode 100644
-index 0000000..561c475
+index 0000000..6398387
 --- /dev/null
 +++ b/src/duoshine.cpp
-@@ -0,0 +1,257 @@
+@@ -0,0 +1,295 @@
 +#include "duoshine.h"
 +
 +#include "color_helpers.h"
@@ -326,6 +326,7 @@ index 0000000..561c475
 +#include <algorithm>
 +#include <atomic>
 +#include <climits>
++#include <cmath>
 +#include <cstdio>
 +#include <cstring>
 +#include <mutex>
@@ -559,6 +560,43 @@ index 0000000..561c475
 +		return true;
 +	}
 +
++	void ShapeSize( int *pnWidth, int *pnHeight )
++	{
++		const Screen *pScreen = GetScreen();
++		if ( !pScreen || *pnWidth <= 0 || *pnHeight <= 0 )
++			return;
++
++		const int nAskedWidth = *pnWidth, nAskedHeight = *pnHeight;
++		const double flWidth = pScreen->nWidth, flHeight = pScreen->nHeight;
++		// At least as large as was asked for in both directions, so that nothing gets coarser than it was chosen.
++		double flScale = std::max( nAskedWidth / flWidth, nAskedHeight / flHeight );
++
++		static constexpr int s_nUsualHeights[] = { 2160, 1440, 1080, 900, 720, 576, 480, 360 };
++		for ( int nHeight : s_nUsualHeights )
++		{
++			if ( nHeight > pScreen->nHeight || nHeight * 16 / 9 > pScreen->nWidth )
++				continue;
++			// The largest that fits is what Steam takes for the screen's own size.
++			if ( nAskedHeight >= nHeight )
++				flScale = 1.0;
++			break;
++		}
++
++		if ( flScale >= 1.0 )
++		{
++			*pnWidth = pScreen->nWidth;
++			*pnHeight = pScreen->nHeight;
++		}
++		else
++		{
++			*pnWidth = std::max( 2, int( std::lround( flWidth * flScale / 2 ) ) * 2 );
++			*pnHeight = std::max( 2, int( std::lround( flHeight * flScale / 2 ) ) * 2 );
++		}
++
++		if ( *pnWidth != nAskedWidth || *pnHeight != nAskedHeight )
++			s_Log.infof( "Asked for %dx%d, which is %dx%d on the device's screen", nAskedWidth, nAskedHeight, *pnWidth, *pnHeight );
++	}
++
 +	void GetColorimetry( bool bHDR10, displaycolorimetry_t *pDisplay, EOTF *pDisplayEOTF, displaycolorimetry_t *pEncoding, EOTF *pEncodingEOTF )
 +	{
 +		const Screen *pScreen = GetScreen();
@@ -571,10 +609,10 @@ index 0000000..561c475
 +}
 diff --git a/src/duoshine.h b/src/duoshine.h
 new file mode 100644
-index 0000000..f04a9c7
+index 0000000..3aaff82
 --- /dev/null
 +++ b/src/duoshine.h
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,42 @@
 +// DuoShine: a screen made for the device that is streamed to. While somebody plays on that device it takes the place of
 +// the PC's own screen, without a restart, and afterwards the PC's own comes back.
 +#pragma once
@@ -603,6 +641,11 @@ index 0000000..f04a9c7
 +	// Makes the screen that gamescopectl duoshine_screen asked for the one in use. Only for steamcompmgr's thread.
 +	// Returns whether anything changed.
 +	bool UpdateScreen();
++
++	// The size that Steam or a game's own setting asks for, in the shape of the screen in use. Steam only knows the usual
++	// 16:9 sizes for a screen like this one, and calls the largest that fits its native one. It means the whole screen.
++	// Unchanged while the screen is the PC's own.
++	void ShapeSize( int *pnWidth, int *pnHeight );
 +
 +	// What games are told about the colours.
 +	void GetColorimetry( bool bHDR10, displaycolorimetry_t *pDisplay, EOTF *pDisplayEOTF, displaycolorimetry_t *pEncoding, EOTF *pEncodingEOTF );
@@ -770,7 +813,7 @@ index f14f958..ffb4a6a 100644
  	std::vector<const struct spa_pod *> format_params = build_format_params(&builder);
  
 diff --git a/src/steamcompmgr.cpp b/src/steamcompmgr.cpp
-index 0a5d746..fbb4f0d 100644
+index 0a5d746..17fcd75 100644
 --- a/src/steamcompmgr.cpp
 +++ b/src/steamcompmgr.cpp
 @@ -89,6 +89,7 @@
@@ -830,7 +873,15 @@ index 0a5d746..fbb4f0d 100644
  	}
  
  	const uint64_t ulFocusAppId = s_pPipewireBuffer->gamescope_info.focus_appid;
-@@ -8691,6 +8707,7 @@ steamcompmgr_exit(void)
+@@ -8152,6 +8168,7 @@ handle_property_notify(xwayland_ctx_t *ctx, XPropertyEvent *ev)
+ 				width = std::min<int>(width, currentOutputWidth);
+ 				height = std::min<int>(height, currentOutputHeight);
+ 			}
++			duoshine::ShapeSize( &width, &height );
+ 
+ 			gamescope_xwayland_server_t *server = wlserver_get_xwayland_server( server_idx );
+ 			if ( server )
+@@ -8691,6 +8708,7 @@ steamcompmgr_exit(void)
  	for ( auto &lut : g_ColorMgmtLutsOverride ) lut.shutdown();
  	for ( auto &lut : g_ScreenshotColorMgmtLuts ) lut.shutdown();
  	for ( auto &lut : g_ScreenshotColorMgmtLutsHDR ) lut.shutdown();
@@ -838,7 +889,7 @@ index 0a5d746..fbb4f0d 100644
  
  	if ( statsThreadRun == true )
  	{
-@@ -10524,8 +10541,12 @@ void update_edid_prop()
+@@ -10524,8 +10542,12 @@ void update_edid_prop()
  	if (!filename)
  		return;
  
