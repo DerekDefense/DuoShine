@@ -278,7 +278,11 @@ const askForScreen = async (on: boolean) => {
   showModal(
     <ConfirmModal
       strTitle="Let DuoLight change the screen?"
-      strDescription="While you play on your device, Gaming Mode is on a screen made for it, and the TV is dark. When you leave, the TV has it again, and your game goes on all the while. For this, DuoShine’s own version of the program that draws Gaming Mode takes over, on the TV too. If it ever fails, SteamOS’s own returns by itself. Gaming Mode restarts once now, and a running game is closed. If Steam has only just started, that waits until its first minute is over."
+      strDescription={<>
+        <div>While you play, the TV is dark and Gaming Mode has a screen made for your device. When you leave, the TV has it again, and your game goes on.</div>
+        <div style={{ marginTop: "0.8em" }}>DuoShine’s own version of the program that draws Gaming Mode takes over for this, on the TV too. If it ever fails, SteamOS’s own returns by itself.</div>
+        <div style={{ marginTop: "0.8em" }}>Gaming Mode restarts once now. A running game is closed.</div>
+      </>}
       strOKButtonText="Restart Gaming Mode"
       onOK={change} />,
   );
