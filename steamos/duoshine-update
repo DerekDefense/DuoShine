@@ -22,7 +22,7 @@ installer() { # of VERSION, on the standard output. Otherwise the reason is ther
 		cd "$folder" || exit 1
 		command -v ssh-keygen >/dev/null || { echo "ssh-keygen is missing, which SteamOS always has. Without it, the new version can't be checked. Nothing was changed."; exit 1; }
 		for file in install.sh checksums.txt checksums.txt.sig; do
-			curl -fsL --proto =https -m 60 -o "$file" "https://github.com/$repository/releases/download/v$1/$file" || { echo "$file of $1 couldn't be fetched. Nothing was changed."; exit 1; }
+			curl -fsL --retry 3 --proto =https -m 60 -o "$file" "https://github.com/$repository/releases/download/v$1/$file" || { echo "$file of $1 couldn't be fetched. Nothing was changed."; exit 1; }
 		done
 		sed -n 's/^ssh-ed25519 /DerekDefense &/p' "$keys" >allowed
 		ssh-keygen -Y verify -f allowed -I DerekDefense -n duo-release -s checksums.txt.sig <checksums.txt >/dev/null 2>&1 && [[ $(head -1 checksums.txt) == "# $repository $1" ]] &&

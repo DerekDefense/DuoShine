@@ -34,7 +34,7 @@ stays "Steam Deck, SteamOS 3.10 20261201.1, deckhand, 2670x1878@120, 60 fps, hev
 stays "2026.516.143833, version 25.2.0.1, v1.2.3.4, 580.95.05, 6.11.11-valve12-1-neptune, 12:34:56, 0000:03:00.0, std::dead, 127.0.0.1"
 
 echo "== 1.0.0 as it was published, then updated"
-curl -fsSL https://raw.githubusercontent.com/DerekDefense/DuoShine/v1.0.0/steamos/install.sh | bash | tail -4
+curl -fsSL --retry 5 https://raw.githubusercontent.com/DerekDefense/DuoShine/v1.0.0/steamos/install.sh | bash | tail -4
 check "1.0.0 runs" 'answers && [[ $(duoshine version) == 1.0.0 ]]'
 pair "a device is paired with 1.0.0"; echo "# mine" >>"$config/sunshine.conf"
 old=$(sed -nE 's/.*"password": "([^"]*)".*/\1/p' "$config/local.json") before=$(devices)
