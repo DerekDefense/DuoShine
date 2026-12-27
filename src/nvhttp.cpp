@@ -1107,7 +1107,20 @@ namespace nvhttp {
     return named_cert_nodes;
   }
 
+  // duoshine: the list is written anew while DuoShine runs, as games and their pictures come and go
+  void read_new_apps() {
+    static std::filesystem::file_time_type read;
+    std::error_code code;
+    auto written = std::filesystem::last_write_time(config::stream.file_apps, code);
+    if (code || written == read || proc::proc.running() > 0) {
+      return;
+    }
+    proc::refresh(config::stream.file_apps);
+    read = written;
+  }
+
   void applist(resp_https_t response, req_https_t request) {
+    read_new_apps();
     print_req<SunshineHTTPS>(request);
 
     pt::ptree tree;
@@ -1377,6 +1390,24 @@ namespace nvhttp {
     response->close_connection_after_response = true;
   }
 
+  // duoshine: the wide picture that Steam shows behind a game
+  void duoshine_background(resp_https_t response, req_https_t request) {
+    print_req<SunshineHTTPS>(request);
+
+    auto args = request->parse_query_string();
+    auto picture = proc::proc.get_app_background((int) util::from_view(get_arg(args, "appid", "0")));
+
+    std::ifstream in(picture, std::ios::binary);
+    if (picture.empty() || !in) {
+      response->write(SimpleWeb::StatusCode::client_error_not_found);
+    } else {
+      SimpleWeb::CaseInsensitiveMultimap headers;
+      headers.emplace("Content-Type", picture.ends_with(".png") ? "image/png" : "image/jpeg");
+      response->write(SimpleWeb::StatusCode::success_ok, in, headers);
+    }
+    response->close_connection_after_response = true;
+  }
+
   void setup(const std::string &pkey, const std::string &cert) {
     conf_intern.pkey = pkey;
     conf_intern.servercert = cert;
@@ -1479,6 +1510,7 @@ namespace nvhttp {
       response->write(duoshine::stream_request(request->remote_endpoint().address(), request->content.string()), headers);
       response->close_connection_after_response = true;
     };
+    https_server.resource["^/duoshine/background$"]["GET"] = duoshine_background;
     https_server.resource["^/duoshine/stream$"]["GET"] = duoshine_stream;
     https_server.resource["^/duoshine/stream$"]["POST"] = duoshine_stream;
 

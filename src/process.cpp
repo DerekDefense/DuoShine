@@ -375,6 +375,18 @@ namespace proc {
     return validate_app_image_path(app_image_path);
   }
 
+  std::string proc_t::get_app_background(int app_id) {
+    auto iter = std::find_if(_apps.begin(), _apps.end(), [&app_id](const auto &app) {
+      return app.id == std::to_string(app_id);
+    });
+    if (iter == _apps.end() || iter->background_path.empty()) {
+      return {};
+    }
+    // Anything that isn't a picture there becomes the stand-in, which is no background.
+    auto path = validate_app_image_path(iter->background_path);
+    return path == iter->background_path ? path : std::string();
+  }
+
   std::string proc_t::get_last_run_app_name() {
     return _app.name;
   }
@@ -650,6 +662,7 @@ namespace proc {
         auto name = parse_env_val(this_env, app_node.get<std::string>("name"s));
         auto cmd = app_node.get_optional<std::string>("cmd"s);
         auto image_path = app_node.get_optional<std::string>("image-path"s);
+        auto background_path = app_node.get_optional<std::string>("background-path"s);  // duoshine
         auto working_dir = app_node.get_optional<std::string>("working-dir"s);
         auto elevated = app_node.get_optional<bool>("elevated"s);
         auto auto_detach = app_node.get_optional<bool>("auto-detach"s);
@@ -718,6 +731,10 @@ namespace proc {
 
         if (image_path) {
           ctx.image_path = parse_env_val(this_env, *image_path);
+        }
+
+        if (background_path) {
+          ctx.background_path = parse_env_val(this_env, *background_path);
         }
 
         ctx.elevated = elevated.value_or(false);

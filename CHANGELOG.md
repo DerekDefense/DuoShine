@@ -2,6 +2,14 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
+## 1.3.0 (in testing)
+
+- **SteamOS:** the wide pictures that Steam shows behind a game are handed over to DuoLight, for its home screen.
+- **SteamOS:** pictures that you chose for a game in Steam are used in place of Steam's own.
+- **SteamOS:** a newly installed game, or a cover that Steam fetched later, is in the list within five minutes. Until now DuoShine had to start again.
+- Fixed: **SteamOS:** some games had no cover, as Steam keeps the pictures of newer games under other names.
+- A download that GitHub is too busy for is tried again.
+
 ## 1.2.3 (27 December 2026)
 
 - Fixed: with PyroWave, DuoShine could crash when Gaming Mode restarted or the picture changed its size during a stream. A frame the graphics card doesn't finish properly is now left out instead.

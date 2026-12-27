@@ -75,6 +75,7 @@ run) # what the service starts
 	link_libraries
 	new_login || exit 1 # never without one: then anybody at this PC could choose it
 	python3 "$HERE/bin/duoshine-games" "$CONFIG" || true
+	(while sleep 300; do python3 "$HERE/bin/duoshine-games" "$CONFIG" >/dev/null 2>&1; done) & # a new game, or a cover that Steam fetched later
 	python3 "$HERE/bin/duoshine-announce" "$CONFIG" & # ends with the service
 	cd "$HERE" || exit 1
 	# In Gaming Mode nobody has a terminal, so its answers are written down for `duoshine check` in Desktop Mode.

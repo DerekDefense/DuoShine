@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Writes the list of games a device sees: Gaming Mode, then the installed Steam games with their covers, last played first."""
-import json, pathlib, re, sys
+"""Writes the list of games a device sees: Gaming Mode, then the installed Steam games with their pictures, last played first."""
+import json, pathlib, re, struct, sys
 
 config = pathlib.Path(sys.argv[1])
 home = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else pathlib.Path.home()
 apps = [{"name": "Gaming Mode", "image-path": "steam.png"}]
+bare = [] # what there is instead, for each game without a cover
 
 # Tools and runtimes that Steam installs like games.
 NOT_GAMES = re.compile(r"^(Proton|Steam Linux Runtime|Steamworks|SteamVR|Steam Controller)", re.I)
@@ -25,19 +26,46 @@ def steam_games():
             seen.add(number)
             yield int(field("LastPlayed") or 0), name, number, root
 
-def cover(root, number):
+def shape(path):
+    """Width by height, read from the picture's own header: 0.67 for a cover, 3.1 for the wide one. 0 for anything else."""
+    try: data = path.read_bytes()
+    except OSError: return 0
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) > 24:
+        width, height = struct.unpack(">II", data[16:24])
+        return width / height if height else 0
+    at = 2 if data[:2] == b"\xff\xd8" else len(data)
+    while at + 9 < len(data) and data[at] == 0xFF:
+        kind = data[at + 1]
+        if 0xC0 <= kind <= 0xCF and kind not in (0xC4, 0xC8, 0xCC):
+            height, width = struct.unpack(">HH", data[at + 5:at + 9])
+            return width / height if height else 0
+        at += 2 + struct.unpack(">H", data[at + 2:at + 4])[0]
+    return 0
+
+def picture(root, number, own, names, narrowest, widest):
+    """The one the player chose in Steam, or else Steam's own. The names and places in its cache have changed several times,
+    so when none of them fits, the largest picture of the right shape is taken."""
+    fits = lambda p: narrowest < shape(p) < widest
+    chosen = [p for end in ("png", "jpg", "jpeg") for p in root.glob(f"userdata/*/config/grid/{number}{own}.{end}")]
+    for p in sorted(chosen, key=lambda p: -p.stat().st_mtime):
+        if fits(p): return str(p)
     cache = root / "appcache/librarycache"
-    places = [cache / f"{number}_library_600x900.jpg", cache / number / "library_600x900.jpg", *sorted((cache / number).glob("*/library_600x900.jpg"))]
-    return next((str(p) for p in places if p.exists()), "")
+    for name in names:
+        for p in (cache / f"{number}_{name}", cache / number / name, *sorted((cache / number).glob(f"*/{name}"))):
+            if p.exists(): return str(p)
+    others = [p for p in (cache / number).rglob("*") if p.suffix.lower() in (".jpg", ".jpeg", ".png") and "blur" not in p.name]
+    return next((str(p) for p in sorted(others, key=lambda p: -p.stat().st_size) if fits(p)), "")
 
 if not (config / "no-games").exists():
     for _, name, number, root in sorted(steam_games(), key=lambda g: (-g[0], g[1].lower())):
         app = {"name": name, "detached": [f"setsid steam steam://rungameid/{number}"]}
-        if picture := cover(root, number): app["image-path"] = picture
+        if cover := picture(root, number, "p", ("library_600x900.jpg", "library_capsule.jpg"), 0.5, 0.8): app["image-path"] = cover
+        else: bare.append(sorted({p.name for p in (root / "appcache/librarycache" / number).rglob("*.*") if not re.match("[0-9a-f]{40}", p.name)}))
+        if behind := picture(root, number, "_hero", ("library_hero.jpg",), 2.5, 4.5): app["background-path"] = behind
         apps.append(app)
 
 target = config / "sunshine/apps.json"
 target.parent.mkdir(parents=True, exist_ok=True)
 text = json.dumps({"env": {"PATH": "$(PATH):$(HOME)/.local/bin"}, "apps": apps}, indent=2, ensure_ascii=False)
 if not target.exists() or target.read_text() != text: target.write_text(text)
-print(f"{len(apps)} entries")
+print(f"{len(apps)} entries, {len(bare)} without a cover" + (f", but there is: {', '.join(bare[0]) or 'nothing'}" if bare else ""))

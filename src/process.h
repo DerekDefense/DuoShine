@@ -62,6 +62,7 @@ namespace proc {
     std::string working_dir;
     std::string output;
     std::string image_path;
+    std::string background_path;  // duoshine: the wide picture behind the game
     std::string id;
     bool elevated;
     bool auto_detach;
@@ -94,6 +95,7 @@ namespace proc {
     const std::vector<ctx_t> &get_apps() const;
     std::vector<ctx_t> &get_apps();
     std::string get_app_image(int app_id);
+    std::string get_app_background(int app_id);  // duoshine: empty if it has none
     std::string get_last_run_app_name();
     void terminate();
 
