@@ -2,7 +2,7 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
-## Unreleased
+## 1.2.3 (27 December 2026)
 
 - Fixed: with PyroWave, DuoShine could crash when Gaming Mode restarted or the picture changed its size during a stream. A frame the graphics card doesn't finish properly is now left out instead.
 - Fixed: **SteamOS:** *A screen for your device* went straight back to the TV on PCs with Gamescope scripts of their own, such as those people write for the HDR of their TV.
