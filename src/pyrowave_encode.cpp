@@ -8,6 +8,9 @@
 #include <cmath>
 #include <cstring>
 #include <mutex>
+#include <optional>
+#include <span>
+#include <utility>
 
 // platform includes
 #ifdef _WIN32
@@ -43,7 +46,7 @@ namespace pyrowave {
         x(pyrowave_encoder_destroy) \
           x(pyrowave_encoder_encode_cpu) \
             x(pyrowave_encoder_encode_gpu_scaled) \
-              x(pyrowave_encoder_compute_num_packets) \
+              x(pyrowave_encoder_get_mapped_raw_bitstream) \
                 x(pyrowave_encoder_packetize) \
                   x(pyrowave_image_create) \
                     x(pyrowave_image_get_image_view) \
@@ -179,19 +182,29 @@ namespace pyrowave {
       bool encode(std::vector<uint8_t> &frame) override {
         pyrowave_rate_control rate {limit};
         auto result = image ? encode_shared(rate) : encode_planes(rate);
-        size_t count = 0;
-        if (result == PYROWAVE_SUCCESS) {
-          // One packet that holds it all: the network layer splits it and repairs small losses.
-          result = library().pyrowave_encoder_compute_num_packets(encoder, SIZE_MAX / 2, &count);
-        }
-        if (result != PYROWAVE_SUCCESS || count != 1) {
+        if (result != PYROWAVE_SUCCESS) {
           BOOST_LOG(error) << "PyroWave: a frame failed ("sv << result << ')';
           return false;
         }
+        // The library packs without looking how much room it has, so the size has to be known before.
+        auto size = finished_size();
+        if (!size) {
+          frame.clear();
+          if (++unusable == 1) {
+            BOOST_LOG(warning) << "PyroWave: the graphics card handed over something that isn't a frame. It's left out."sv;
+          }
+          return unusable < 30;
+        }
+        unusable = 0;
+        if (*size > limit + 4096 && !std::exchange(told_large, true)) {
+          BOOST_LOG(warning) << "PyroWave: a frame came out at "sv << *size / 1024 << " KB"sv;
+        }
+        // One packet that holds it all: the network layer splits it and repairs small losses.
         pyrowave_packet packet {};
-        frame.resize(8 + limit + 4096);
-        result = library().pyrowave_encoder_packetize(encoder, &packet, SIZE_MAX / 2, &count, frame.data() + 8, frame.size() - 8);
-        if (result != PYROWAVE_SUCCESS || packet.offset != 0) {
+        size_t count = 0;
+        frame.resize(8 + *size);
+        result = library().pyrowave_encoder_packetize(encoder, &packet, SIZE_MAX / 2, &count, frame.data() + 8, *size);
+        if (result != PYROWAVE_SUCCESS || count != 1 || packet.offset != 0 || packet.size > *size) {
           BOOST_LOG(error) << "PyroWave: a frame couldn't be packed ("sv << result << ')';
           return false;
         }
@@ -202,6 +215,33 @@ namespace pyrowave {
       }
 
     private:
+      /// Waits for the frame and adds up its blocks. Nothing when they can't be right, as when the card was reset under it.
+      std::optional<size_t> finished_size() {
+        struct block_t {
+          uint32_t offset;
+          uint32_t words;
+        };
+
+        const void *words = nullptr;
+        const void *blocks = nullptr;
+        size_t words_size = 0;
+        size_t blocks_size = 0;
+        if (library().pyrowave_encoder_get_mapped_raw_bitstream(encoder, &words, &words_size, &blocks, &blocks_size) != PYROWAVE_SUCCESS || !words || !blocks) {
+          return std::nullopt;
+        }
+        size_t total = 0;
+        for (auto &block : std::span {static_cast<const block_t *>(blocks), blocks_size / sizeof(block_t)}) {
+          if (((uint64_t) block.offset + block.words) * 4 > words_size) {
+            return std::nullopt;
+          }
+          total += (size_t) block.words * 4;
+        }
+        if (total > words_size) {
+          return std::nullopt;
+        }
+        return 8 + total;  // with PyroWave's own header
+      }
+
       uint16_t black() const {
         return deep ? 64 : 16;
       }
@@ -398,6 +438,8 @@ namespace pyrowave {
       int width = 0;
       int height = 0;
       size_t limit = 0;
+      int unusable = 0;  ///< frames in a row that couldn't be used
+      bool told_large = false;
       bool deep;
       bool hdr;
       bool full_colour = false;

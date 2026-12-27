@@ -6,6 +6,7 @@
 # see how it goes. Instead, each start leaves a mark that is only taken away after a minute of running with Steam. A start that
 # finds the mark knows that the last one failed, turns the switch off and starts SteamOS's own.
 own=$HOME/.local/share/duoshine/gamescope/gamescope flag=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/duoshine-screen
+mark="DuoShine's own Gamescope starts"
 if [[ -f $flag && $(<"$flag") =~ ^([0-9]+)x([0-9]+)@([0-9]+)$ ]]; then
 	extra=(--backend headless -W "${BASH_REMATCH[1]}" -H "${BASH_REMATCH[2]}" -r "${BASH_REMATCH[3]}" --hdr-enabled)
 	now=$(date +%s)
@@ -16,6 +17,9 @@ if [[ -f $flag && $(<"$flag") =~ ^([0-9]+)x([0-9]+)@([0-9]+)$ ]]; then
 	[[ -x $own ]] || why="It went back to the TV by itself: DuoShine's Gamescope is gone."
 	if [[ -n $why ]]; then
 		rm -f "$flag" "$flag.trial" "$flag.starts"; echo "$why" >"$flag.why"
+		# Its last words, for `duoshine report`. Beside the start, which has only seconds.
+		(words=$(timeout 20 journalctl --user -u gamescope-session.service -n 4000 --no-pager -o cat 2>/dev/null | awk -v start="$mark" 'index($0, start) { said = "" } { said = said $0 "\n" } END { printf "%s", said }')
+			mkdir -p "$HOME/.config/duoshine"; { date -u '+%Y-%m-%d %H:%M UTC'; echo "$why"; if (($(wc -l <<<"$words") > 160)); then head -n 80 <<<"$words"; echo "[...]"; tail -n 80 <<<"$words"; else echo "$words"; fi; } >"$HOME/.config/duoshine/own-screen.txt") &
 	elif echo "$now" >>"$flag.starts" && : >"$flag.trial"; then
 		words=() done=
 		for word in "$@"; do [[ $word == -- && -z $done ]] && { words+=("${extra[@]}"); done=1; }; words+=("$word"); done
@@ -23,6 +27,9 @@ if [[ -f $flag && $(<"$flag") =~ ^([0-9]+)x([0-9]+)@([0-9]+)$ ]]; then
 		# The number of this process stays the same when it becomes Gamescope.
 		(sleep "${DUOSHINE_TRIAL:-60}"; kill -0 $$ 2>/dev/null && systemctl --user is-active --quiet steam-launcher.service && rm -f "$flag.trial") &
 		shopt -s execfail
+		echo "$mark" >&2
+		# SteamOS's own scripts, which it would look for in another place. A script of the user's that needs them would end it.
+		[[ -n ${GAMESCOPE_SCRIPT_PATH-} || ! -d ${scripts:=/usr/share/gamescope/scripts} ]] || export GAMESCOPE_SCRIPT_PATH=$scripts:/etc/gamescope/scripts
 		# HDR up to 1000 nits, and mouse and keyboard through the login session, whether or not there are any yet.
 		DUOSHINE_HDR=1000 DUOSHINE_INPUT=1 WLR_LIBINPUT_NO_DEVICES=1 exec "$own" "${words[@]}"
 		rm -f "$flag" "$flag.trial"

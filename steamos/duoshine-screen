@@ -71,6 +71,7 @@ off)
 	rm -f "$DROP/duoshine.conf" "$FLAG" "$FLAG".*; systemctl --user daemon-reload
 	if [[ -z $was ]]; then echo "Gaming Mode is on the TV already."
 	elif gaming_mode; then login_anew; else echo "Gaming Mode will be on the TV again."; fi ;;
+why) cat "$FLAG.why" 2>/dev/null ;; # for the panel
 state) if [[ -f $FLAG ]]; then cat "$FLAG"; else echo off; fi ;;
 "") if [[ -f $FLAG ]]; then echo "On your device's own screen, $(<"$FLAG")."; else echo "On the TV."; cat "$FLAG.why" 2>/dev/null; fi ;;
 *) sed -n '2,7p' "$0" | sed 's/^# \?//' ;;

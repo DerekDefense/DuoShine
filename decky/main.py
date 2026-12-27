@@ -50,7 +50,7 @@ class Plugin:
             status = {}
         config = pathlib.Path(decky.DECKY_USER_HOME) / ".config/duoshine"
         return {"installed": True, "running": status.get("running", True) and "error" not in status, "address": await duoshine("address"),
-                "games": not (config / "no-games").exists(), "streams": status.get("streams", []), "pyrowave": status.get("pyrowave", False), "version": status.get("version", ""), "screen": await duoshine("screen", "state")}
+                "games": not (config / "no-games").exists(), "streams": status.get("streams", []), "pyrowave": status.get("pyrowave", False), "version": status.get("version", ""), "screen": await duoshine("screen", "state"), "why": await duoshine("screen", "why")}
 
     async def update(self, word: str = "state", what: str = "") -> dict:
         """What DuoShine knows about new versions, after doing what the word says: check, install, skip, seen, automatic or prereleases."""
@@ -84,6 +84,11 @@ class Plugin:
 
     async def show_games(self, on: bool) -> None:
         await duoshine("games", "on" if on else "off")
+
+    async def report(self) -> str:
+        """Writes everything that says what went wrong into a file, and says where it is."""
+        answer = await duoshine("report", patience=60)
+        return answer.splitlines()[-1] if answer else "That didn't work."
 
     async def own_screen(self, on: bool) -> str:
         """What went wrong, or nothing. It can wait a minute for Steam to settle."""

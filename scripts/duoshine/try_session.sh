@@ -9,7 +9,7 @@ if [[ -z ${INSIDE:-} ]]; then INSIDE=1 exec unshare -m "$0" "$valve"; fi
 # A machine of its own, as far as this needs one
 mount --make-rprivate /
 exec {files}<"$valve"     # held open, because /tmp is about to be covered and they may well be in there
-for d in /run /tmp /etc/sddm.conf.d /usr/lib/steamos; do [[ -d $d ]] || made+=("$d"); mkdir -p "$d"; mount -t tmpfs tmpfs "$d"; done
+for d in /run /tmp /etc/sddm.conf.d /usr/lib/steamos /usr/share/gamescope/scripts; do [[ -d $d ]] || made+=("$d"); mkdir -p "$d"; mount -t tmpfs tmpfs "$d"; done
 mkdir -p /run/systemd/system /run/user/0 /tmp/bin; chmod 700 /run/user/0
 export XDG_RUNTIME_DIR=/run/user/0 HOME=/tmp/deck DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/0/bus PATH=/tmp/bin:$PATH
 units=$HOME/.local/share/systemd/user; to=$HOME/.local/share/duoshine; mkdir -p "$units" "$to/bin" "$to/gamescope/path" "$HOME/.steam" /tmp/valve
@@ -25,7 +25,7 @@ touch "$HOME/.steam/registry.vdf"
 cat >/tmp/bin/gamescope <<'X'
 #!/bin/bash
 [[ $1 == --help ]] && exit 0
-name=${NAME:-STOCK}; echo "$(date +%s) $name $*" >>/tmp/ran; echo $name >/tmp/now
+name=${NAME:-STOCK}; echo "$(date +%s) $name $* scripts=${GAMESCOPE_SCRIPT_PATH-}" >>/tmp/ran; echo $name >/tmp/now
 mode=$(cat "/tmp/mode-$name" 2>/dev/null)
 while (($#)); do [[ $1 == -R ]] && socket=$2; shift; done
 [[ $mode == hang ]] && exec sleep 1000
@@ -60,12 +60,14 @@ older; said=$(seated n "screen on 1336x940@120"); sleep 2
 check "in a terminal 'on' asks, and a no changes nothing" '[[ $said == *"A running game is closed"*"Nothing was changed."* && $(screen state) == off ]]'; is "after the no" STOCK
 older; screen on 1336x940@120; is "after 'on'" OWN
 check "it was given the made-up screen and SteamOS's own words" 'grep -q "OWN .*--xwayland-count 2.*--backend headless -W 1336 -H 940 -r 120 --hdr-enabled" /tmp/ran'
+check "it looks for scripts where SteamOS has them" 'grep -q "OWN .*scripts=/usr/share/gamescope/scripts:/etc/gamescope/scripts$" /tmp/ran && ! grep -q "STOCK .*scripts=/" /tmp/ran'
 sleep 7; check "after its trial the mark is gone" '[[ ! -e /run/user/0/duoshine-screen.trial ]]'
 begun=$SECONDS; screen off | sed 's/^/      /'; check "'off' too early waits for Steam's minute ($((SECONDS - begun)) s)" '((SECONDS - begun > 40))'; is "after 'off'" STOCK
 check "SteamOS counted no short session" '[[ ! -s /tmp/steamos-short-session-tracker ]]'
 for how in hang broken dies3; do
 	echo $how >/tmp/mode-OWN; older; screen on 1336x940@120; sleep 1; is "Gamescope: $how" STOCK 25; screen | sed 's/^/      /'
-	check "the switch is off" '[[ $(screen state) == off ]]'
+	check "the switch is off, and the panel can say why" '[[ $(screen state) == off && $(screen why) == *"within a minute"* ]]'
+	check "the reason is kept for the report" 'grep -q "within a minute" "$HOME/.config/duoshine/own-screen.txt"'; rm -f "$HOME/.config/duoshine/own-screen.txt"
 done
 # The trial is 6 seconds here and a minute in earnest, so whatever got through it must look a minute old to SteamOS too.
 (while sleep 0.3; do [[ -e /run/user/0/duoshine-screen && ! -e /run/user/0/duoshine-screen.trial ]] && older; done) & clock=$!

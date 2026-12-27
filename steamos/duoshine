@@ -8,6 +8,7 @@
 #   duoshine web               name and password for the full settings at https://localhost:47990
 #   duoshine open              the same in Desktop Mode, in windows. DuoShine's entry in the app menu does this
 #   duoshine check             what this PC can do, for a report. Changes nothing
+#   duoshine report            writes all of that, and the log, into a file on the desktop, without names and addresses
 #   duoshine screen on | off   Gaming Mode on a screen made for your device, with HDR (restarts Gaming Mode, and asks first)
 #   duoshine extras            optional steps that need your password, each explained first
 #   duoshine update            says which version is the newest, and asks before installing it
@@ -116,6 +117,16 @@ log)
 check) {
 	bash "$HERE/bin/duoshine-check"
 	if ! pgrep gamescope >/dev/null && [[ -s $CONFIG/check-in-gaming-mode.txt ]]; then say "" "The last time Gaming Mode ran" "=============================="; cat "$CONFIG/check-in-gaming-mode.txt"; fi; } | filter ;;
+report) # for whoever has to find out what went wrong. The panel has a button for it
+	where=$(xdg-user-dir DESKTOP 2>/dev/null); [[ -d $where ]] || where=$HOME/Desktop; [[ -d $where ]] || where=$HOME
+	{
+		bash "$0" check
+		say "" "A screen for your device" "========================" "$(bash "$HERE/bin/duoshine-screen")"
+		[[ ! -s $CONFIG/own-screen.txt ]] || { say "" "The last time it went back to the TV"; filter <"$CONFIG/own-screen.txt"; }
+		say "" "Gaming Mode" "==========="; journalctl --user --since -12h -u gamescope-session.service -u gamescope-session.target -n 1200 --no-pager -o short 2>/dev/null | filter
+		say "" "DuoShine" "========"; bash "$0" log 800
+	} >"$where/DuoShine report.txt" 2>&1
+	say "DuoShine report.txt is $([[ $where == */Desktop ]] && echo "on the desktop" || echo "in $where"), without names and addresses." ;;
 extras) exec bash "$HERE/bin/duoshine-extras" "${@:2}" ;;
 screen) exec bash "$HERE/bin/duoshine-screen" "${@:2}" ;;
 version) cat "$HERE/share/VERSION" 2>/dev/null || say "unknown" ;;
@@ -147,5 +158,5 @@ uninstall)
 	else [[ ! -f $HOME/.config/duoshine/sunshine.conf ]] || rm -rf "${HOME:?}/.config/duoshine"; say "Gone, with its pairings and settings."; fi
 	[[ ! -d $HOME/homebrew/plugins/DuoShine ]] || say "The Decky panel is still there. Remove it in Decky's own list, under Plugins."
 	[[ ! -e $rules ]] || say "One optional file is left: sudo rm $rules" ;;
-*) sed -n '2,17p' "$0" | sed 's/^# \?//' ;;
+*) sed -n '2,18p' "$0" | sed 's/^# \?//' ;;
 esac

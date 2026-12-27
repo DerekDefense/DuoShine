@@ -1631,6 +1631,9 @@ namespace video {
       if (!pyrowave_session->encode(frame)) {
         return -1;
       }
+      if (frame.empty()) {
+        return 0;
+      }
       auto packet = std::make_unique<packet_raw_generic>(std::move(frame), frame_nr, true);
       packet->channel_data = channel_data;
       packet->frame_timestamp = frame_timestamp;

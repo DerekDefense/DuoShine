@@ -342,6 +342,7 @@ namespace pipewire {
       img_descriptor->sd.height = d.format.info.raw.size.height;
       img_descriptor->sd.modifier = d.format.info.raw.modifier;
       img_descriptor->sd.fourcc = d.drm_format;
+      std::fill_n(img_descriptor->sd.pitches, 4, 0);  // duoshine: the picture before may have had more planes
       for (int i = 0; i < MIN(buf->n_datas, 4); i++) {
         img_descriptor->sd.fds[i] = dup(buf->datas[i].fd);
         img_descriptor->sd.pitches[i] = buf->datas[i].chunk->stride;
@@ -1008,8 +1009,10 @@ namespace pipewire {
         return -1;
       }
 
-      img->data = new std::uint8_t[img->height * img->row_pitch];
-      std::fill_n(img->data, img->height * img->row_pitch, 0);
+      // duoshine: goes away with the picture
+      auto &memory = static_cast<egl::img_descriptor_t *>(img)->memory;
+      memory = std::make_shared<std::vector<std::uint8_t>>((std::size_t) img->height * img->row_pitch);
+      img->data = memory->data();
       return 0;
     }
 

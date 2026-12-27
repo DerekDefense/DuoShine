@@ -2,6 +2,14 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
+## Unreleased
+
+- Fixed: with PyroWave, DuoShine could crash when Gaming Mode restarted or the picture changed its size during a stream. A frame the graphics card doesn't finish properly is now left out instead.
+- Fixed: **SteamOS:** *A screen for your device* went straight back to the TV on PCs with Gamescope scripts of their own, such as those people write for the HDR of their TV.
+- **SteamOS:** *Save a report* in the panel, or `duoshine report`, writes what this PC can do and what went wrong into a file on the desktop, without names and addresses.
+- **SteamOS:** when *A screen for your device* goes back to the TV by itself, the panel says why.
+- Version 0.3.0 of the panel for Decky.
+
 ## 1.2.2 (27 December 2026)
 
 - The codec, HDR, 10-bit and 4:4:4 can be changed while a game runs, without leaving the stream. This needs DuoLight 1.1.1 or newer.

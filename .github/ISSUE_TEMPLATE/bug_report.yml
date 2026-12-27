@@ -24,5 +24,5 @@ body:
     id: report
     attributes:
       label: Report
-      description: On SteamOS, the output of `duoshine check` and `duoshine log`. Names and addresses are removed, but please read it before you paste it.
+      description: On SteamOS, *Save a report* in the panel, or `duoshine report`, puts a file on the desktop. Names and addresses are removed, but please read it before you attach or paste it.
       render: text

@@ -12,11 +12,13 @@ pipewire >/tmp/pipewire.log 2>&1 & sleep 1; wireplumber >/tmp/wireplumber.log 2>
 echo "== Gamescope: $(gamescope --version 2>&1 | grep -o 'version.*' | head -1), output 3840x2160"
 # What gamescope-on-own-screen sets, and a seat without a login screen
 SEATD_VTBOUND=0 seatd >/tmp/seatd.log 2>&1 & sleep 1
-export DUOSHINE_INPUT=1 WLR_LIBINPUT_NO_DEVICES=1 LIBSEAT_BACKEND=seatd
+export DUOSHINE_INPUT=1 WLR_LIBINPUT_NO_DEVICES=1 LIBSEAT_BACKEND=seatd GAMESCOPE_SCRIPT_PATH=/usr/share/gamescope/scripts:/etc/gamescope/scripts
+# A script of the user's that needs one of SteamOS's own, such as people write for their TV. Without those, Gamescope would end.
+mkdir -p "$HOME/.config/gamescope/scripts"; echo 'info("the user script ran")' >"$HOME/.config/gamescope/scripts/99-user.lua"
 "${GAMESCOPE:-gamescope}" --backend headless -W 3840 -H 2160 -w 1920 -h 1080 -r 60 --xwayland-count 2 -- bash -c 'env | grep -E "DISPLAY" >/tmp/gs-env; exec sleep 3000' >/tmp/gamescope.log 2>&1 & gamescope=$!
 fine=1
 alive() { kill -0 $gamescope 2>/dev/null || { [[ -z $fine ]] || echo "!! GAMESCOPE HAS ENDED ($1): $(grep -a Assert /tmp/gamescope.log | tail -1)"; fine=; }; }
-sleep 5; cat /tmp/gs-env; pgrep -a gamescope | head -2
+sleep 5; grep -aq 'the user script ran' /tmp/gamescope.log && echo 'the user script ran' || { echo '!! THE USER SCRIPT DID NOT RUN'; fine=; }; cat /tmp/gs-env; pgrep -a gamescope | head -2
 # A stand-in game on the display that games get, with marks at its edges to see whether anything is cut off.
 DISPLAY=:1 SDL_VIDEODRIVER=x11 SDL_RENDER_DRIVER=software SDL_AUDIODRIVER=dummy ffplay -loglevel error -fs -an -f lavfi -i testsrc2=size=1336x940:rate=60 >/tmp/game.log 2>&1 &
 sleep 3

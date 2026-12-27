@@ -31,6 +31,7 @@ namespace pyrowave {
   class session_t: public video::encode_session_t {
   public:
     /// The finished frame: eight bytes of width, height, whether it is HDR and a zero, then PyroWave's own data.
+    /// Empty when this one has to be left out, which harms nothing, as every frame stands alone.
     virtual bool encode(std::vector<uint8_t> &frame) = 0;
   };
 

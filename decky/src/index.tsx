@@ -9,7 +9,7 @@ type Update = {
   available?: { version: string; prerelease: boolean; notes: string; skipped: boolean } | null;
   installing?: { version: string }; trouble?: string; refused?: string; failed?: string; cameFrom?: string;
 };
-type State = { installed: boolean; running?: boolean; address?: string; games?: boolean; streams?: Stream[]; pyrowave?: boolean; version?: string; screen?: string };
+type State = { installed: boolean; running?: boolean; address?: string; games?: boolean; streams?: Stream[]; pyrowave?: boolean; version?: string; screen?: string; why?: string };
 
 const getState = callable<[], State>("state");
 const getWaiting = callable<[], Waiting[]>("waiting");
@@ -18,6 +18,7 @@ const run = callable<[boolean], void>("run");
 const restart = callable<[], void>("restart");
 const showGames = callable<[boolean], void>("show_games");
 
+const report = callable<[], string>("report");
 const ownScreen = callable<[boolean], string>("own_screen");
 /** What DuoShine knows about new versions, after doing what the word says. */
 const update = callable<[string, string], Update>("update");
@@ -240,15 +241,23 @@ const Panel: FC = () => {
               onChange={async (on) => { setState({ ...state, games: on }); await showGames(on); refresh(); }} />
           </PanelSectionRow>
           <PanelSectionRow>
-            <ToggleField label="A screen for your device" description="Gaming Mode at the device’s own size and speed, with HDR. The TV stays dark" checked={!!state.screen && state.screen !== "off"}
+            <ToggleField label="A screen for your device" description={state.why || "Gaming Mode at the device’s own size and speed, with HDR. The TV stays dark"} checked={!!state.screen && state.screen !== "off"}
               onChange={(on) => askForScreen(on)} />
           </PanelSectionRow>
           <PanelSectionRow><ButtonItem layout="below" onClick={async () => { await restart(); refresh(); }}>Restart DuoShine</ButtonItem></PanelSectionRow>
+          <PanelSectionRow><SaveReport /></PanelSectionRow>
         </PanelSection>
       )}
       {state.running && <UpdateSettings {...updates} />}
     </>
   );
+};
+
+/** For when something goes wrong: a file on the desktop, so that nobody has to type a command. */
+const SaveReport: FC = () => {
+  const [busy, setBusy] = useState(false);
+  const save = async () => { setBusy(true); toaster.toast({ title: "DuoShine", body: await report() }); setBusy(false); };
+  return <ButtonItem layout="below" disabled={busy} description="What this PC can do and what went wrong, without names and addresses" onClick={save}>Save a report</ButtonItem>;
 };
 
 /** Changing the screen restarts Gaming Mode, so it is explained and asked first. */

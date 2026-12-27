@@ -29,10 +29,11 @@ If the terminal doesn't know `duoshine`, use `~/.local/bin/duoshine`.
 | `duoshine extras` | shows the [optional extra](#dualsense) |
 | `duoshine check` | shows what the PC supports. Changes nothing |
 | `duoshine log` | shows the latest messages |
+| `duoshine report` | saves all of this as **DuoShine report.txt** on the desktop. *Save a report* in the panel does the same |
 | `duoshine update` | looks for a new version, and asks before installing it. [More about updates](#updating) |
 | `duoshine uninstall` | removes DuoShine |
 
-`duoshine check` and `duoshine log` remove names and addresses, so that the output can be shared.
+`duoshine check`, `duoshine log` and `duoshine report` remove names and addresses, so that the output can be shared.
 
 ### The panel in Gaming Mode
 
@@ -64,7 +65,7 @@ Run it in Desktop Mode and return to Gaming Mode, or use the switch in the panel
 - **The TV stays dark** while the virtual screen is on.
 - **Gaming Mode restarts,** which closes a running game. The command and the panel ask first.
 - **To go back,** use `duoshine screen off`, the switch in the panel, or restart the PC.
-- **If it fails,** SteamOS's own Gaming Mode returns by itself, and `duoshine screen` shows why. The setting is cleared at every start of the PC, and SteamOS's files are not changed.
+- **If it fails,** SteamOS's own Gaming Mode returns by itself, and the panel and `duoshine screen` show why. The setting is cleared at every start of the PC, and SteamOS's files are not changed.
 - Shortly after a start, the change waits until Steam has run for a minute, because SteamOS resets Steam after several very short sessions.
 
 Without the virtual screen, streaming works in SDR and the TV keeps showing the game.
