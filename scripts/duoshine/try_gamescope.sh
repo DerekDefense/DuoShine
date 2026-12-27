@@ -38,7 +38,7 @@ export CONFIGURATION_DIRECTORY=$HOME/.config/duoshine LD_LIBRARY_PATH=$PWD/lib D
 bin/sunshine "$HOME/.config/duoshine/sunshine.conf" "credentials_file=$XDG_RUNTIME_DIR/duoshine/sunshine.json" >/tmp/sunshine.log 2>&1 &
 for _ in {1..80}; do grep -q "Configuration UI available" /tmp/sunshine.log && break; sleep 0.5; done; sleep 1
 echo "== what this system lacks: $(ldd bin/sunshine | grep 'not found' | tr '\n' ' ')"; pgrep -f bin/sunshine >/dev/null || { echo "DuoShine doesn't run:"; tail -5 /tmp/sunshine.log; }
-echo "== still the same while nobody plays"; games
+echo "== still the same while nobody plays"; before=$(games); echo "$before"
 unset LD_LIBRARY_PATH
 pair() { (timeout 40 "$probe" pair 127.0.0.1 1234 & sleep 3; bash bin/duoshine pair 1234 </dev/null; wait); }
 pair | tee /tmp/pairing; grep -qx paired /tmp/pairing || { echo "!! pairing failed"; fine=; }
@@ -67,7 +67,7 @@ size() { DISPLAY=:0 xwininfo -root | sed -n 's/^ *-geometry \([0-9x]*\).*/\1/p';
 is() { [[ $2 == $3 ]] && echo "ok: $1: $2" || { echo "!! $1: $2, NOT $3"; fine=; }; }
 within() { local i; for ((i = 0; i < $1 * 5; i++)); do [[ $(size) == "$2" ]] && return; sleep 0.2; done; }
 own() { timeout "${1}" "$probe" play 127.0.0.1 game=Desktop codec=$codec speed=60 screen=1336x940 megabits=20 ownScreen=own "${@:2}"; }
-touch "$HOME/.config/duoshine/device-screen"; tv=$(size) before=$(games)
+touch "$HOME/.config/duoshine/device-screen"; tv=3840x2160; within 8 $tv # the game before this has only just ended
 own 60 "${hdr[@]}" seconds=6 >/tmp/own.log 2>&1 & within 20 1336x940; sleep 3
 is "the size while playing" "$(size)" 1336x940; [[ -z ${HDR:-} ]] || is "HDR for games" "$(root GAMESCOPE_DISPLAY_SUPPORTS_HDR)" 1
 [[ -z ${HDR:-} ]] || is "how bright, for games" "$(edid-decode "$(root GAMESCOPE_DISPLAY_EDID_PATH)" 2>/dev/null | sed -n 's/.*Desired content max luminance: .*(\([0-9]*\)\..*/\1/p')" "1600"
