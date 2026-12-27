@@ -2,9 +2,9 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
-## 1.2.2 (in testing)
+## 1.2.2 (27 December 2026)
 
-- The codec, HDR, 10-bit and 4:4:4 can be changed while a game runs, without leaving the stream. Needs DuoLight 1.1.1.
+- The codec, HDR, 10-bit and 4:4:4 can be changed while a game runs, without leaving the stream. This needs DuoLight 1.1.1 or newer.
 - Fixed: a stream that was ended or changed right after it had begun kept the PC from answering for up to 10 seconds.
 - Fixed: after a start that was given up halfway, the next ones failed for up to 10 seconds.
 - Fixed: DuoShine could crash when a running stream was changed.
