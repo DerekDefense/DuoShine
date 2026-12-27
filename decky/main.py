@@ -5,6 +5,7 @@ import os
 import pathlib
 import re
 import zipfile
+import zlib
 
 import decky
 
@@ -28,14 +29,16 @@ async def duoshine(*words: str, patience: float = 12) -> str:
 
 
 def newer_panel() -> str:
-    """The number of the panel that came with DuoShine, if it is newer than this one. Decky installs it, since a panel can't change itself."""
+    """The number of the panel that came with DuoShine, if it is newer than this one and whole. Decky removes the old one before it looks inside."""
     def number(package: str) -> list[int]:
         return [int(part) for part in json.loads(package)["version"].split(".")]
     try:
         with zipfile.ZipFile(PANEL) as package:
             there = number(package.read("DuoShine/package.json").decode())
+            if package.testzip():
+                return ""
         here = number((pathlib.Path(__file__).parent / "package.json").read_text())
-    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+    except (OSError, KeyError, ValueError, EOFError, zlib.error, zipfile.BadZipFile):
         return ""
     return ".".join(map(str, there)) if there > here else ""
 
@@ -56,13 +59,13 @@ class Plugin:
 
     async def update(self, word: str = "state", what: str = "") -> dict:
         """What DuoShine knows about new versions, after doing what the word says: check, install, skip, seen, automatic or prereleases."""
-        if word not in ("state", "check", "install", "skip", "seen", "automatic", "prereleases") or not re.fullmatch(r"[0-9.]*|on|off", what):
+        if word not in ("state", "check", "install", "skip", "seen", "automatic", "prereleases") or not re.fullmatch(r"(\d+\.\d+\.\d+(-beta\.\d+)?|on|off)?", what):
             return {}
         try:
             answer = json.loads(await duoshine("update", word, *([what] if what else [])) or "{}")
         except ValueError:
             return {}
-        return {} if "error" in answer or "version" not in answer else {**answer, "panel": newer_panel()}
+        return {} if "error" in answer or "version" not in answer else {**answer, "panel": newer_panel(), "panelFile": str(PANEL)}
 
     async def waiting(self) -> list:
         """Who is asking to be let in: id, name and address."""

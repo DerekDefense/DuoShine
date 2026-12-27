@@ -147,7 +147,7 @@ update)
 	"" | run | tell) exec bash "$HERE/bin/duoshine-update" "${@:2}" ;;
 	state) api GET $newer ;; # these are for the panel, which reads the answers
 	check | seen) api POST $newer "{\"$2\": true}" ;;
-	install | skip) [[ ${3:-} =~ ^[0-9.]+$ ]] && api POST $newer "{\"$2\": \"$3\"}" ;;
+	install | skip) [[ ${3:-} =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]] && api POST $newer "{\"$2\": \"$3\"}" ;;
 	automatic | prereleases) case ${3:-} in on) on=true ;; off) on=false ;; *) say "duoshine update $2 on, or off"; exit 1 ;; esac; api POST $newer "{\"$2\": $on}" ;;
 	*) say "duoshine update"; exit 1 ;;
 	esac ;;

@@ -93,14 +93,19 @@ mkdir "$work/broken"; tar -xzf "$package" -C "$work/broken"; printf '#!/bin/bash
 was=$(duoshine version); said=$(bash steamos/install.sh "$work/broken.tar.gz"); echo "$said" | tail -1
 check "one that doesn't start is taken back, and the one before runs as it was" '[[ $said == *"you still have the one from before"* ]] && answers && [[ $(duoshine version) == "$was" && $(devices) == "$before" ]]'
 "$at/bin/duoshine" update run 9.9.9; check "if installing goes wrong, the reason is shown" '[[ $(is failed) == *"9.9.9 couldn"* ]]'
-next=99.0.0 web=$work/github
+next=99.0.0-beta.1 web=$work/github # a prerelease, because its number has more in it than digits
+panel() { PYTHONPATH=$work/stand-in python3 -c 'import asyncio, json, sys
+sys.path.append("decky")
+import main
+print(json.dumps(asyncio.run(main.Plugin().update(*sys.argv[1:]))))' "$@"; } # what Decky runs for the panel
+mkdir "$work/stand-in"; echo 'import os; DECKY_USER_HOME = os.environ["HOME"]' >"$work/stand-in/decky.py"
 mkdir "$work/next"; tar -xzf "$package" -C "$work/next"; echo $next >"$work/next/share/VERSION"; mkdir "$work/files"; tar -czf "$work/files/duoshine-steamos.tar.gz" -C "$work/next" .
 sed -E "s/^VERSION=.*/VERSION=$next/; s/^SHA256=.*/SHA256=$(sha256sum <"$work/files/duoshine-steamos.tar.gz" | cut -d' ' -f1)/" steamos/install.sh >"$work/files/install.sh"
 sudo python3 scripts/duoshine/pretend_github.py "$web" $next "$work"/files/* >"$work/github.log" 2>&1 &
 for _ in {1..40}; do [[ -e $web/ready ]] && break; sleep 0.5; done; sudo chmod a+rx "$web"
 sudo cp "$web/web.pem" /usr/local/share/ca-certificates/pretend-github.crt; sudo update-ca-certificates >/dev/null 2>&1
 echo "127.0.0.1 api.github.com github.com release-assets.githubusercontent.com # pretend GitHub" | sudo tee -a /etc/hosts >/dev/null
-duoshine update check >/dev/null; until_is checking False
+duoshine update prereleases on >/dev/null; duoshine update check >/dev/null; until_is checking False
 check "a new version without its maker's signature isn't offered" '[[ $(is available) == None && $(is trouble) == *"$next is on GitHub, but isn"* ]]'
 "$at/bin/duoshine" update run $next; check "nor installed" '[[ $(is failed) == *"signed by DuoShine"* && $(duoshine version) == "$was" ]]'
 cp "$web/key.pub" "$at/share/sunshine/release-key.pub"
@@ -108,7 +113,7 @@ duoshine update check >/dev/null; until_is checking False; newest=$(is available
 check "with it, it is" '[[ $newest == "$next" && $(is trouble) == None ]]'
 check "duoshine update says the same and changes nothing" '[[ $(duoshine update </dev/null) == *"The newest is:     $next"*"Nothing was changed."* && $(duoshine version) == "$was" ]]'
 duoshine update skip "$newest" >/dev/null; check "it can be skipped" '[[ $(is available.skipped) == True ]]'
-duoshine update install "$newest" | cut -c1-300
+panel install "$newest" | cut -c1-300
 for _ in {1..150}; do [[ $(duoshine version) == "$next" ]] && break; sleep 1; done; sleep 3
 check "after a yes it is $next, and runs" 'answers && [[ $(duoshine version) == "$next" ]]'
 check "its settings and paired devices are the same" '[[ $(devices) == "$before" && -s $config/sunshine.conf ]]'

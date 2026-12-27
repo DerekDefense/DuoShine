@@ -52,7 +52,7 @@ class Answer(http.server.BaseHTTPRequestHandler):
         folder = f"/DerekDefense/DuoShine/releases/download/v{version}/"
         if host == "api.github.com" and path == "/repos/DerekDefense/DuoShine/releases":
             assets = [{"name": f.name, "size": f.stat().st_size, "browser_download_url": f"https://github.com{folder}{f.name}"} for f in release.iterdir()]
-            return self.give(200, json.dumps([{"tag_name": "v" + version, "draft": False, "prerelease": False, "body": "- A pretend version\n\n**SteamOS**", "assets": assets}]).encode())
+            return self.give(200, json.dumps([{"tag_name": "v" + version, "draft": False, "prerelease": "-" in version, "body": "- A pretend version\n\n**SteamOS**", "assets": assets}]).encode())
         if host == "github.com" and path == "/DerekDefense/DuoShine/releases/latest":
             return self.give(302, Location=f"https://github.com/DerekDefense/DuoShine/releases/tag/v{version}")
         if host == "github.com" and path.startswith(folder):

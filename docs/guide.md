@@ -156,8 +156,8 @@ From version 1.1.0, DuoShine looks for a new version once a day and tells you. I
 - **No daily look:** turn off *Look once a day* in the panel or on the settings page, or use `duoshine update automatic off`. The button still works.
 - **Only signed versions:** from version 1.2.0, DuoShine takes only what [its maker signed](security.md#who-signs). If it says that a version isn't signed, don't install that one by hand either. If it stays that way, please open an [issue](https://github.com/DerekDefense/DuoShine/issues).
 - **If a new version doesn't start** on SteamOS, the one before it is put back.
-- **The panel** can't replace itself. When it has a new version too, it says so. Then install it [as before](#the-panel-in-gaming-mode).
-- **Versions before 1.4.0** don't find prereleases with such numbers. Install the first one with the command on [its release page](https://github.com/DerekDefense/DuoShine/releases).
+- **The panel:** when it has a new version too, Decky asks whether to update it. If you said no, *Update this panel…* asks again. Panels before 0.5.2 can't do this yet: install the new one [from its file](#the-panel-in-gaming-mode) once.
+- **Versions before 1.4.0** don't find prereleases with such numbers. Install the first one with the command on [its release page](https://github.com/DerekDefense/DuoShine/releases). In 1.4.0-beta.1, the panel finds the next one but can't install it: use `duoshine update` in Konsole, once.
 - **Versions before 1.1.0** don't have this yet. On SteamOS, use `duoshine update`. On Windows, install the new version over the old one.
 
 ## Uninstalling

@@ -10,6 +10,7 @@ on:
   workflow_call:
     inputs:
       version: { type: string, required: true }
+      quick: { type: boolean, default: false } # without the trials
 
 concurrency:
   group: windows-${{ inputs.version || 'main' }}
@@ -61,6 +62,7 @@ jobs:
 
   # On four fresh Windows machines: without Sunshine, with the official one from each of its two installers, and with an older DuoShine.
   try:
+    if: ${{ !inputs.quick }}
     needs: build
     strategy:
       fail-fast: false

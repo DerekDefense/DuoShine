@@ -15,6 +15,7 @@ on:
   workflow_call:
     inputs:
       version: { type: string, required: true }
+      quick: { type: boolean, default: false } # of the trials, only installing and updating
 
 concurrency:
   group: steamos-${{ inputs.version || 'main' }}
@@ -88,6 +89,7 @@ jobs:
 
   # Sunshine's own tests, those of its security fixes among them.
   tests:
+    if: ${{ !inputs.quick }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -136,6 +138,7 @@ jobs:
         with: { name: duo-probe, path: duo-probe }
 
   gamescope:
+    if: ${{ !inputs.quick }}
     needs: [build, probe]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -163,6 +166,7 @@ jobs:
 
   # Whom does it talk to, idle, while pairing and while playing? The answer is in the run's summary.
   traffic:
+    if: ${{ !inputs.quick }}
     needs: [build, probe]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -174,6 +178,7 @@ jobs:
 
   # `duoshine screen` with SteamOS's own session, whose newest files are public. If Valve changes it, this is where it shows.
   session:
+    if: ${{ !inputs.quick }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

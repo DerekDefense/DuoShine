@@ -5,7 +5,7 @@ import { FC, useEffect, useState } from "react";
 type Stream = { width: number; height: number; fps: number; kilobits: number; codec: string; encoder: string; hdr: boolean; bits: number; fullColour: boolean; screen?: string };
 type Waiting = { id: string; name: string; address: string };
 type Update = {
-  version?: string; automatic?: boolean; prereleases?: boolean; checking?: boolean; checked?: number; streaming?: boolean; canInstall?: boolean; panel?: string;
+  version?: string; automatic?: boolean; prereleases?: boolean; checking?: boolean; checked?: number; streaming?: boolean; canInstall?: boolean; panel?: string; panelFile?: string;
   available?: { version: string; prerelease: boolean; notes: string; skipped: boolean } | null;
   installing?: { version: string }; trouble?: string; refused?: string; failed?: string; cameFrom?: string;
 };
@@ -92,6 +92,23 @@ const Pairing: FC<{ done: () => void }> = ({ done }) => {
 /** Notes from a release page, as plain text. */
 const plain = (notes: string) => notes.replace(/^[-*] /gm, "• ").replace(/^#+ |[*`]/gm, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
 
+/** Decky's own store installs a plugin with this. It isn't promised to plugins, so one day it may be gone. */
+const decky = () => (window as unknown as { DeckyBackend?: { call?: (route: string, ...args: unknown[]) => Promise<unknown> } }).DeckyBackend;
+const byHand = "In Decky’s settings, under Developer: Install Plugin from ZIP File, then .local/share/duoshine/share/DuoShine-decky.zip";
+
+/** The panel that Decky was asked for last, so that it is asked only once without a press on the button. */
+let offered = "";
+
+/** Decky asks whether the panel that came with DuoShine shall take the place of this one, and does it after a yes. */
+const updatePanel = async (now: Update) => {
+  offered = now.panel ?? "";
+  try {
+    await decky()!.call!("utilities/install_plugin", `file://${now.panelFile}`, "DuoShine", now.panel, "", 2); // 2: an update
+  } catch {
+    toaster.toast({ title: "Decky didn’t update this panel", body: byHand, duration: 12000 });
+  }
+};
+
 /** Whether there is a newer DuoShine. */
 const useUpdates = () => {
   const [state, setState] = useState<Update>({});
@@ -102,6 +119,8 @@ const useUpdates = () => {
       const now = await update("state", "");
       if (now.version) setState(now);
       if (now.failed || (now.version && now.version === installing)) setInstalling(undefined);
+      // They have just updated DuoShine here, and the panel belongs to it.
+      if (now.version && now.version === installing && now.panel && now.panel !== offered && decky()?.call) updatePanel(now);
     };
     look();
     const clock = setInterval(look, installing || state.checking ? 1500 : 5000);
@@ -113,6 +132,7 @@ const useUpdates = () => {
     const now = await update(word, what);
     if (now.version) setState(now);
     if (now.refused) toaster.toast({ title: "DuoShine", body: now.refused });
+    if (word === "install" && !now.version) toaster.toast({ title: "DuoShine", body: "It didn’t answer, so nothing was changed. Try again." });
     if (word === "install" && now.version && !now.refused) setInstalling(what);
   };
   return { state, installing: installing ?? state.installing?.version, ask };
@@ -124,7 +144,8 @@ const NewVersion: FC<Updates> = ({ state, installing, ask }) => {
   const offer = state.available;
   if (installing)
     return <PanelSection title="Update"><PanelSectionRow><Field label={`Installing ${installing}…`} description="DuoShine restarts by itself. This takes about a minute." /></PanelSectionRow></PanelSection>;
-  if (!state.failed && (!offer || offer.skipped)) return null;
+  const isOffered = !!offer && !offer.skipped;
+  if (!state.failed && !isOffered && !state.panel) return null;
   const askToInstall = () => offer && showModal(
     <ConfirmModal
       strTitle={`Update to DuoShine ${offer.version}?`}
@@ -135,7 +156,13 @@ const NewVersion: FC<Updates> = ({ state, installing, ask }) => {
   return (
     <PanelSection title="Update">
       {state.failed && <PanelSectionRow><Field label="The update didn’t work" description={state.failed} /></PanelSectionRow>}
-      {offer && !offer.skipped && (
+      {state.panel && !isOffered && (
+        <>
+          <PanelSectionRow><Field label={`This panel can be updated to ${state.panel}`} description={decky()?.call ? "It came with DuoShine. Decky asks before it changes anything." : byHand} /></PanelSectionRow>
+          {decky()?.call && <PanelSectionRow><ButtonItem layout="below" onClick={() => updatePanel(state)}>Update this panel…</ButtonItem></PanelSectionRow>}
+        </>
+      )}
+      {offer && isOffered && (
         <>
           <PanelSectionRow>
             <Field label={`DuoShine ${offer.version} is available`} description={`You have ${state.version}.${offer.prerelease ? " The new one is a prerelease." : ""}${state.streaming ? " You can update when nothing is streaming." : ""}`} />
@@ -154,7 +181,6 @@ const UpdateSettings: FC<Updates> = ({ state, installing, ask }) => {
   if (installing || !state.version) return null;
   return (
     <PanelSection title={`Version ${state.version}`}>
-      {state.panel && <PanelSectionRow><Field label={`This panel can be updated to ${state.panel}`} description="In Decky’s settings, under Developer: Install Plugin from ZIP File, then .local/share/duoshine/share/DuoShine-decky.zip" /></PanelSectionRow>}
       <PanelSectionRow>
         <ButtonItem layout="below" disabled={state.checking} onClick={() => ask("check")}
           description={state.trouble ?? (offer?.skipped ? `You skipped ${offer.version}.` : offer ? `${offer.version} is available.` : state.checked ? "This is the newest version." : undefined)}>
@@ -178,7 +204,8 @@ const watchForUpdates = () => {
   const look = async () => {
     const now = await update("state", "").catch((): Update => ({}));
     if (now.cameFrom) {
-      toaster.toast({ title: `DuoShine is now ${now.version}`, body: now.panel ? "This panel has a new version too. Press to see how." : `It was ${now.cameFrom} before.`, onClick: open });
+      const panel = !!now.panel && now.panel !== offered;
+      toaster.toast({ title: `DuoShine is now ${now.version}`, body: panel ? "Its panel has a new version too. Press to update it." : `It was ${now.cameFrom} before.`, onClick: () => { open(); if (panel && decky()?.call) updatePanel(now); } });
       await update("seen", "");
     }
     if (!now.available || now.available.skipped || !now.automatic || now.streaming || now.installing || localStorage.getItem(told) === now.available.version) return;

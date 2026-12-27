@@ -6,7 +6,8 @@ Changes in Sunshine itself are in [Sunshine's releases](https://github.com/Lizar
 
 - Fixed: **SteamOS:** on the device's screen, games were 16:9 with bars at the sides, usually 1920 × 1080. Steam only knows the usual 16:9 sizes for a screen like this one, and sets one of them when a game starts. Now the size Steam calls *Native* is the device's own, and a smaller one keeps the device's shape.
 - Fixed: **SteamOS:** after turning on *Let DuoLight change the screen* shortly after a start, nothing seemed to happen for up to a minute. The panel now counts the seconds until Gaming Mode restarts and says why, and *Cancel* leaves everything as it was.
-- Version 0.5.1 of the panel for Decky.
+- Fixed: **SteamOS:** *Update* and *Skip This Version*, in the panel and in the notification in Desktop Mode, did nothing for a prerelease.
+- **SteamOS:** version 0.5.2 of the panel for Decky, the last one to be installed by hand. From now on, when DuoShine was updated and has a new panel, Decky asks whether to update it. *Update this panel…* asks again.
 
 ## 1.4.0-beta.1 (27 December 2026)
 
