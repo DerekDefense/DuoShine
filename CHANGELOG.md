@@ -6,6 +6,7 @@ Changes in Sunshine itself are in [Sunshine's releases](https://github.com/Lizar
 
 - Fixed: with PyroWave, DuoShine could crash when Gaming Mode restarted or the picture changed its size during a stream. A frame the graphics card doesn't finish properly is now left out instead.
 - Fixed: **SteamOS:** *A screen for your device* went straight back to the TV on PCs with Gamescope scripts of their own, such as those people write for the HDR of their TV.
+- Fixed: **SteamOS:** devices still didn't find the PC by themselves. DuoShine left the announcing to Avahi, which runs on SteamOS but isn't allowed to do it there.
 - Fixed: **SteamOS:** with a VPN on, the panel and `duoshine address` showed the VPN's address, at which no device can reach the PC.
 - **SteamOS:** *Save a report* in the panel, or `duoshine report`, writes what this PC can do and what went wrong into a file on the desktop, without names and addresses.
 - **SteamOS:** when *A screen for your device* goes back to the TV by itself, the panel says why.

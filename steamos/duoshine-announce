@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Tells the local network that this PC is here, so that DuoLight and other Moonlight clients find it by themselves.
 
-Sunshine leaves this to Avahi, which SteamOS keeps turned off unless its developer mode is on. Turning it on needs the
-password, and the next SteamOS may turn it off again. So this answers the one question clients ask, "who is there to stream
-from?" (mDNS, RFC 6762 and 6763), and nothing else. It speaks to the local network only. Where Avahi runs, it isn't needed.
+Sunshine leaves this to Avahi. SteamOS has Avahi running, but set so that no program may announce anything through it.
+Changing that needs the password, and the next SteamOS may change it back. So this answers the one question clients ask,
+"who is there to stream from?" (mDNS, RFC 6762 and 6763), and nothing else. It speaks to the local network only. Where Avahi
+takes announcements, it isn't needed.
 """
-import fcntl, hashlib, os, pathlib, re, select, signal, socket, struct, sys, time
+import fcntl, hashlib, os, pathlib, re, select, signal, socket, struct, subprocess, sys, time
 
 GROUP, PORT = "224.0.0.251", 5353
 A, PTR, TXT, SRV, ANY = 1, 12, 16, 33, 255
@@ -187,9 +188,16 @@ def serve(announcer):
         # To everybody at most once a second, however often it is asked.
         if sender[1] == PORT and now - said.get(index, -1) >= 1: said[index] = now; send(message, index)
 
+def avahi_does_it():
+    """Whether Avahi runs and takes announcements. Asked in the way Sunshine does it, and what it hands out ends with the question."""
+    if not pathlib.Path("/run/avahi-daemon/socket").exists(): return False
+    ask = ["busctl", "--system", "--timeout=5", "call", "org.freedesktop.Avahi", "/", "org.freedesktop.Avahi.Server", "EntryGroupNew"]
+    try: return subprocess.run(ask, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10).returncode == 0
+    except (OSError, subprocess.TimeoutExpired): return False
+
 def main():
     config = pathlib.Path(sys.argv[1])
-    if pathlib.Path("/run/avahi-daemon/socket").exists() and "--always" not in sys.argv: return
+    if "--always" not in sys.argv and avahi_does_it(): return
     try: text = (config / "sunshine.conf").read_text(errors="replace")
     except OSError: text = ""
     port = int((re.search(r"^\s*port\s*=\s*(\d{4,5})\s*$", text, re.M) or [0, 47989])[1])
