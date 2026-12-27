@@ -2,7 +2,7 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
-## 1.3.0 (in testing)
+## 1.3.0 (27 December 2026)
 
 - **SteamOS:** the wide pictures that Steam shows behind a game are handed over to DuoLight, for its home screen.
 - **SteamOS:** pictures that you chose for a game in Steam are used in place of Steam's own.
