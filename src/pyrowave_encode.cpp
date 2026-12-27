@@ -8,9 +8,11 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <mutex>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 
 // platform includes
@@ -192,12 +194,13 @@ namespace pyrowave {
           return false;
         }
         // The library packs without looking how much room it has, so the size has to be known before.
+        ++frames;
         auto size = finished_size();
         if (!size) {
           frame.clear();
           // The first ones, and then now and then, so that the log says how often it happens.
           if (++left_out <= 5 || left_out % 100 == 0) {
-            BOOST_LOG(warning) << "PyroWave: the graphics card handed over something that isn't a frame. It's left out, as "sv << left_out << " of this stream."sv;
+            BOOST_LOG(warning) << "PyroWave: the graphics card handed over something that isn't a frame. It's left out, as "sv << left_out << " of this stream, frame "sv << frames << ": "sv << what_is_wrong;
           }
           ++unusable;
           return unusable < 30;
@@ -255,20 +258,28 @@ namespace pyrowave {
         size_t words_size = 0;
         size_t blocks_size = 0;
         if (library().pyrowave_encoder_get_mapped_raw_bitstream(encoder, &words, &words_size, &blocks, &blocks_size) != PYROWAVE_SUCCESS || !words || !blocks) {
+          what_is_wrong = "nothing to read";
           return std::nullopt;
         }
         size_t total = 0;
+        what_is_wrong.clear();
+        uint32_t coded = 0;
+        uint32_t wrong = 0;
         const std::span list {static_cast<const block_t *>(blocks), blocks_size / sizeof(block_t)};
         for (uint32_t i = 0; i < list.size(); i++) {
           if (!list[i].words) {
             continue;
           }
-          if (((uint64_t) list[i].offset + list[i].words) * 4 > words_size || !is_whole(static_cast<const uint32_t *>(words) + list[i].offset, list[i].words, i)) {
-            return std::nullopt;
-          }
+          ++coded;
           total += (size_t) list[i].words * 4;
+          const bool outside = ((uint64_t) list[i].offset + list[i].words) * 4 > words_size;
+          const auto block = static_cast<const uint32_t *>(words) + list[i].offset;
+          if ((outside || !is_whole(block, list[i].words, i)) && ++wrong == 1) {
+            what_is_wrong = std::format("block {} at {} with {} words ", i, list[i].offset, list[i].words) + (outside ? "is outside" : std::format("begins with {:08x} {:08x}", block[0], block[1]));
+          }
         }
-        if (total > words_size) {
+        if (wrong || total > words_size) {
+          what_is_wrong += std::format("{}{} of {} blocks are wrong, {} KB, {} allowed, room for {}", wrong ? ", " : "", wrong, coded, total / 1024, limit / 1024, words_size / 1024);
           return std::nullopt;
         }
         return 8 + total;  // with PyroWave's own header
@@ -472,6 +483,8 @@ namespace pyrowave {
       size_t limit = 0;
       int unusable = 0;  ///< frames in a row that couldn't be used
       int left_out = 0;  ///< and all of them
+      uint64_t frames = 0;
+      std::string what_is_wrong;  ///< with the last one that was left out
       bool told_large = false;
       bool deep;
       bool hdr;
