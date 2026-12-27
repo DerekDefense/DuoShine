@@ -130,11 +130,17 @@ check) {
 report) # for whoever has to find out what went wrong. The panel has a button for it
 	where=$(xdg-user-dir DESKTOP 2>/dev/null); [[ -d $where ]] || where=$HOME/Desktop; [[ -d $where ]] || where=$HOME
 	{
+		# First, before this report keeps the PC busy by itself. Programs by their names alone, not what they were started with.
+		printf "%s\n" "What keeps the PC busy" "======================" "$(nproc) threads. Load over 1, 5 and 15 minutes: $(cut -d ' ' -f 1-3 /proc/loadavg)"
+		for busy in /sys/class/drm/card?/device/gpu_busy_percent; do [[ ! -r $busy ]] || say "Graphics card, five times in a second: $(for _ in {1..5}; do cat "$busy"; sleep 0.2; done | xargs)%"; done
+		say "The busiest programs over three seconds. 100% is one thread:"
+		LC_ALL=C top -b -d 3 -n 2 -w 160 2>/dev/null | awk '/^top -/ {round++} round == 2 && $1 ~ /^[0-9]+$/ && $9 > 0 && shown++ < 12 {name = $12; for (i = 13; i <= NF; i++) name = name " " $i; printf "%7s%%  %s\n", $9, name}' | filter
+		say ""
 		bash "$0" check
-		say "" "The screen for your device" "==========================" "$(bash "$HERE/bin/duoshine-screen")"
+		printf "%s\n" "" "The screen for your device" "==========================" "$(bash "$HERE/bin/duoshine-screen")"
 		[[ ! -s $CONFIG/own-screen.txt ]] || { say "" "The last time it was switched off by itself"; filter <"$CONFIG/own-screen.txt"; }
-		say "" "Gaming Mode" "==========="; journalctl --user --since -12h -u gamescope-session.service -u gamescope-session.target -n 1200 --no-pager -o short 2>/dev/null | filter
-		say "" "DuoShine" "========"; bash "$0" log 800
+		printf "%s\n" "" "Gaming Mode" "==========="; journalctl --user --since -12h -u gamescope-session.service -u gamescope-session.target -n 1200 --no-pager -o short 2>/dev/null | filter
+		printf "%s\n" "" "DuoShine" "========"; bash "$0" log 800
 	} >"$where/DuoShine report.txt" 2>&1
 	say "DuoShine report.txt is $([[ $where == */Desktop ]] && echo "on the desktop" || echo "in $where"), without names and addresses." ;;
 extras) exec bash "$HERE/bin/duoshine-extras" "${@:2}" ;;

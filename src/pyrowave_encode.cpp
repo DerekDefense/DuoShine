@@ -5,6 +5,7 @@
 // standard includes
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <mutex>
@@ -194,14 +195,16 @@ namespace pyrowave {
         auto size = finished_size();
         if (!size) {
           frame.clear();
-          if (++unusable == 1) {
-            BOOST_LOG(warning) << "PyroWave: the graphics card handed over something that isn't a frame. It's left out."sv;
+          // The first ones, and then now and then, so that the log says how often it happens.
+          if (++left_out <= 5 || left_out % 100 == 0) {
+            BOOST_LOG(warning) << "PyroWave: the graphics card handed over something that isn't a frame. It's left out, as "sv << left_out << " of this stream."sv;
           }
+          ++unusable;
           return unusable < 30;
         }
         unusable = 0;
         if (*size > limit + 4096 && !std::exchange(told_large, true)) {
-          BOOST_LOG(warning) << "PyroWave: a frame came out at "sv << *size / 1024 << " KB"sv;
+          BOOST_LOG(warning) << "PyroWave: a frame came out at "sv << *size / 1024 << " KB. It is whole, and is sent."sv;
         }
         // One packet that holds it all: the network layer splits it and repairs small losses.
         pyrowave_packet packet {};
@@ -219,6 +222,27 @@ namespace pyrowave {
       }
 
     private:
+      /// Whether a block says of itself what the list says of it, and is as long as what it holds. A client that reads on from a wrong
+      /// length finds nonsense, and one that trusts it reads past the end.
+      static bool is_whole(const uint32_t *block, uint32_t words, uint32_t index) {
+        // The parts of 8x8 in it, its length, three bits that count the frames, and one that only a frame's own header has.
+        if (words < 2 || (block[0] >> 16 & 0xfff) != words || block[0] >> 31 || block[1] >> 8 != index) {
+          return false;
+        }
+        // The planes of every part follow from its two code words, as in PyroWave's wavelet_dequant.comp.
+        const auto parts = (uint32_t) std::popcount(block[0] & 0xffff);
+        size_t needed = 8 + 3 * parts;
+        if (needed > words * 4) {
+          return false;
+        }
+        const auto codes = reinterpret_cast<const uint8_t *>(block + 2);
+        for (uint32_t i = 0; i < parts; i++) {
+          const uint32_t code = codes[2 * i] | codes[2 * i + 1] << 8;
+          needed += std::popcount(code & 0x5555) + 2 * std::popcount(code & 0xaaaa) + 8 * (codes[2 * parts + i] & 0xf);
+        }
+        return needed <= words * 4;
+      }
+
       /// Waits for the frame and adds up its blocks. Nothing when they can't be right, as when the card was reset under it.
       std::optional<size_t> finished_size() {
         struct block_t {
@@ -234,11 +258,15 @@ namespace pyrowave {
           return std::nullopt;
         }
         size_t total = 0;
-        for (auto &block : std::span {static_cast<const block_t *>(blocks), blocks_size / sizeof(block_t)}) {
-          if (((uint64_t) block.offset + block.words) * 4 > words_size) {
+        const std::span list {static_cast<const block_t *>(blocks), blocks_size / sizeof(block_t)};
+        for (uint32_t i = 0; i < list.size(); i++) {
+          if (!list[i].words) {
+            continue;
+          }
+          if (((uint64_t) list[i].offset + list[i].words) * 4 > words_size || !is_whole(static_cast<const uint32_t *>(words) + list[i].offset, list[i].words, i)) {
             return std::nullopt;
           }
-          total += (size_t) block.words * 4;
+          total += (size_t) list[i].words * 4;
         }
         if (total > words_size) {
           return std::nullopt;
@@ -443,6 +471,7 @@ namespace pyrowave {
       int height = 0;
       size_t limit = 0;
       int unusable = 0;  ///< frames in a row that couldn't be used
+      int left_out = 0;  ///< and all of them
       bool told_large = false;
       bool deep;
       bool hdr;

@@ -2,6 +2,11 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
+## 1.4.0-beta.3 (27 December 2026)
+
+- Every PyroWave frame is checked before it is sent. A damaged one is left out and noted in the log. Until now, such a frame could stop DuoLight's picture for good. DuoLight 1.3.0-beta.3 also refuses it by itself.
+- **SteamOS:** a report also says what keeps the PC busy: the busiest programs, by name, and the graphics card.
+
 ## 1.4.0-beta.2 (27 December 2026)
 
 - Fixed: **SteamOS:** on the device's screen, games were 16:9 with bars at the sides, usually 1920 × 1080. Steam only knows the usual 16:9 sizes for a screen like this one, and sets one of them when a game starts. Now the size Steam calls *Native* is the device's own, and a smaller one keeps the device's shape.

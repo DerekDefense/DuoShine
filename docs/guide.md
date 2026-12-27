@@ -31,7 +31,7 @@ If the terminal doesn't know `duoshine`, use `~/.local/bin/duoshine`.
 | `duoshine extras` | shows the [optional extra](#dualsense) |
 | `duoshine check` | shows what the PC supports. Changes nothing |
 | `duoshine log` | shows the latest messages |
-| `duoshine report` | saves all of this as **DuoShine report.txt** on the desktop. *Save a report* in the panel does the same |
+| `duoshine report` | saves all of this, and what keeps the PC busy, as **DuoShine report.txt** on the desktop. *Save a report* in the panel does the same |
 | `duoshine update` | looks for a new version, and asks before installing it. [More about updates](#updating) |
 | `duoshine uninstall` | removes DuoShine |
 
