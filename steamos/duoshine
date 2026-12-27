@@ -93,7 +93,14 @@ restart) systemctl --user restart $UNIT ;;
 games)
 	case ${2:-} in on) rm -f "$CONFIG/no-games" ;; off) touch "$CONFIG/no-games" ;; *) say "duoshine games on, or off"; exit 1 ;; esac
 	systemctl --user try-restart $UNIT ;;
-address) ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1 ;;
+address)
+	# The one in the home network, not a VPN's: that of a real network card, and first of the one that leads outside.
+	for card in $(ip -4 route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p') $(ls /sys/class/net); do
+		[[ -e /sys/class/net/$card/device ]] || continue
+		found=$(ip -4 -o addr show dev "$card" up scope global 2>/dev/null | sed -n 's/.* inet \([0-9.]*\).*/\1/p' | head -1); [[ -z $found ]] || break
+	done
+	[[ -n ${found:-} ]] || found=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1)
+	[[ -z $found ]] || echo "$found" ;;
 web)
 	[[ -f $LOGIN/login.json ]] && systemctl --user is-active --quiet $UNIT || { say "DuoShine isn't running, and has a password only while it does. duoshine start"; exit 1; }
 	python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print("https://localhost:47990\nname:", d["user"], "\npassword:", d["password"], "\nThe password is a new one at every start.")' "$LOGIN/login.json" ;;
