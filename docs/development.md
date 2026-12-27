@@ -74,7 +74,7 @@ Pushing to `main` doesn't change what users install. Actions are pinned to commi
 ## Publishing a release
 
 1. Update [CHANGELOG.md](../CHANGELOG.md).
-2. Run *Actions, Release* on `main`, with the new number and a short summary.
+2. Run *Actions, Release* on `main`, with the new number and a short summary. A number such as `1.0.1-beta.1` makes a prerelease.
 
 The workflow builds everything from scratch and runs all tests. It writes the version and checksum into `steamos/install.sh`, lists all files in `checksums.txt`, has GitHub attest them, and puts them into a draft that only the repository's owner sees. The filled-in installer also gets a commit of its own with the version's tag, because DuoShine 1.1.0 and older look for it there.
 

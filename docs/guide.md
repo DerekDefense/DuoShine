@@ -62,7 +62,7 @@ SteamOS passes on what the TV shows, without HDR and in the TV's shape. DuoLight
 - **When you leave,** the TV has the picture again, at once. If the connection was only lost, it waits a minute for your device to come back.
 - **The game goes on** all the while.
 
-To allow it, turn on *Let DuoLight change the screen* in the panel, or run `duoshine screen on` in Konsole. Gaming Mode restarts once for that, which closes a running game. In DuoLight, *Settings* then has the choice between a screen made for the device and the TV's. This needs DuoLight 1.3.0. Other clients see what is on the TV.
+This is in version 1.4.0, which is a prerelease at the moment. To allow it, turn on *Let DuoLight change the screen* in the panel, or run `duoshine screen on` in Konsole. Gaming Mode restarts once for that, which closes a running game. In DuoLight, *Settings* then has the choice between a screen made for the device and the TV's. This needs DuoLight 1.3.0. Other clients see what is on the TV.
 
 Good to know:
 
@@ -151,11 +151,12 @@ From version 1.1.0, DuoShine looks for a new version once a day and tells you. I
 <img src="images/duoshine-panel-update.png" width="320" alt="The panel in Gaming Mode: DuoShine 1.1.0 is available, with Update and Skip this version">
 
 - **Look now:** *Check for updates* is in the panel, on the settings page and, on Windows, in the menu beside the clock. In a terminal: `duoshine update`.
-- **Prereleases** are early versions for trying out. Turn on *Include prereleases* in the panel or on the settings page, or use `duoshine update prereleases on`.
+- **Prereleases** are early versions for trying out, with numbers such as 1.4.0-beta.1. Turn on *Include prereleases* in the panel or on the settings page, or use `duoshine update prereleases on`.
 - **No daily look:** turn off *Look once a day* in the panel or on the settings page, or use `duoshine update automatic off`. The button still works.
 - **Only signed versions:** from version 1.2.0, DuoShine takes only what [its maker signed](security.md#who-signs). If it says that a version isn't signed, don't install that one by hand either. If it stays that way, please open an [issue](https://github.com/DerekDefense/DuoShine/issues).
 - **If a new version doesn't start** on SteamOS, the one before it is put back.
 - **The panel** can't replace itself. When it has a new version too, it says so. Then install it [as before](#the-panel-in-gaming-mode).
+- **Versions before 1.4.0** don't find prereleases with such numbers. Install the first one with the command on [its release page](https://github.com/DerekDefense/DuoShine/releases).
 - **Versions before 1.1.0** don't have this yet. On SteamOS, use `duoshine update`. On Windows, install the new version over the old one.
 
 ## Uninstalling

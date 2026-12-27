@@ -1,6 +1,6 @@
 name: Published
 
-# Installs, updates and uninstalls the newest release as the README says, and checks GitHub's signature on its files.
+# Installs, updates and uninstalls the newest release as the README says, or the prerelease that was just published, and checks GitHub's signature on its files.
 on:
   push:
     branches: [main]
@@ -24,6 +24,7 @@ jobs:
       - run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq pipewire libegl1 >/dev/null
           sudo loginctl enable-linger "$USER"; sleep 2
-          scripts/duoshine/try_published.sh
+          scripts/duoshine/try_published.sh "${EARLY#v}"
         env:
+          EARLY: ${{ github.event.release.prerelease && github.event.release.tag_name || '' }}
           GH_TOKEN: ${{ github.token }}

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Does what the README tells its reader, with what is really published: installs, updates, uninstalls, and checks GitHub's
-# signature on every file. For a machine with a systemd user session, as an ordinary user, and GitHub's `gh`.   try_published.sh
+# signature on every file. For a machine with a systemd user session, as an ordinary user, and GitHub's `gh`.   try_published.sh [PRERELEASE]
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 fails=0 at=$HOME/.local/share/duoshine config=$HOME/.config/duoshine unit=$HOME/.config/systemd/user/duoshine.service
@@ -11,6 +11,7 @@ update() { echo "$1" | script -qec 'duoshine update' /dev/null; } # as if someon
 
 command=$(grep -m1 -E '^curl .*install\.sh \| bash$' README.md)
 version=$(curl -fsS -o /dev/null -w '%{redirect_url}' "https://github.com/DerekDefense/DuoShine/releases/latest"); version=${version##*/tag/v}
+if [[ -n ${1:-} ]]; then early=1 version=$1 command="curl -fsSL https://github.com/DerekDefense/DuoShine/releases/download/v$1/install.sh | bash"; else early=; fi
 echo "== the README's own words: $command"
 check "that installs the newest release, $version" '[[ $command == *"/releases/latest/download/"* || $command == *"/v$version/"* ]]'
 bash -c "$command" | tail -5
@@ -25,8 +26,12 @@ check "its own Gamescope came along" '[[ -x $at/gamescope/gamescope ]]'
 echo "== duoshine update"
 check "nothing is newer" '[[ $(update y) == *"There is nothing newer."* ]]'
 duoshine stop; echo 0.9.0 >"$at/share/VERSION"; echo "# mine" >>"$config/sunshine.conf"
+if [[ -n $early ]]; then # with DuoShine stopped, only releases are found. So the prerelease is named, as the panel does
+	bash "$at/bin/duoshine-update" run "$version"; tail -3 "$config/sunshine/update.log"
+else
 check "from an older one it names both, and a no changes nothing" 'said=$(update n); [[ $said == *0.9.0*"$version"*"Nothing was changed."* && $(duoshine version) == 0.9.0 ]]'
 update y | tail -4
+fi
 check "a yes installs $version" '[[ $(duoshine version) == "$version" ]]'
 check "settings are kept" 'grep -q "# mine" "$config/sunshine.conf"'
 check "it runs again" answers

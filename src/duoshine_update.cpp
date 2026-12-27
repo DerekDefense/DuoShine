@@ -10,6 +10,7 @@
 #include <ctime>
 #include <format>
 #include <fstream>
+#include <limits>
 #include <regex>
 #include <sstream>
 #include <stdexcept>
@@ -49,14 +50,15 @@ namespace duoshine::update {
     constexpr auto DAY = 86400;
     constexpr auto REPOSITORY = "DerekDefense/DuoShine";
 
-    /// The parts of a number such as 1.2.0. Sunshine's own begin with a year and aren't DuoShine's.
-    std::optional<std::array<int, 3>> parts(const std::string &version) {
-      static const std::regex number {R"((\d{1,3})\.(\d{1,5})\.(\d{1,5}))"};
+    /// The parts of a number such as 1.2.0 or 1.2.0-beta.1. Sunshine's own begin with a year and aren't DuoShine's.
+    /// The last part puts 1.2.0 after all of its prereleases.
+    std::optional<std::array<int, 4>> parts(const std::string &version) {
+      static const std::regex number {R"((\d{1,3})\.(\d{1,5})\.(\d{1,5})(?:-beta\.(\d{1,5}))?)"};
       std::smatch found;
       if (!std::regex_match(version, found, number)) {
         return std::nullopt;
       }
-      return std::array {std::stoi(found[1]), std::stoi(found[2]), std::stoi(found[3])};
+      return std::array {std::stoi(found[1]), std::stoi(found[2]), std::stoi(found[3]), found[4].matched ? std::stoi(found[4]) : std::numeric_limits<int>::max()};
     }
 
     json describe(const release_t &release) {
@@ -96,10 +98,11 @@ namespace duoshine::update {
     for (auto &release : json::parse(list)) {
       auto tag = release.at("tag_name").get<std::string>();
       auto version = tag.starts_with('v') ? tag.substr(1) : "";
-      if (release.at("draft").get<bool>() || (release.at("prerelease").get<bool>() && !prereleases) || !is_newer(version, best ? best->version : have)) {
+      auto early = release.at("prerelease").get<bool>() || version.contains('-');
+      if (release.at("draft").get<bool>() || (early && !prereleases) || !is_newer(version, best ? best->version : have)) {
         continue;
       }
-      release_t one {version, release.at("prerelease"), release.at("body").is_string() ? summary(release.at("body")) : "", "https://github.com/"s + REPOSITORY + "/releases/tag/" + tag};
+      release_t one {version, early, release.at("body").is_string() ? summary(release.at("body")) : "", "https://github.com/"s + REPOSITORY + "/releases/tag/" + tag};
       for (auto &asset : release.at("assets")) {
         if (asset.at("name") == name) {
           one.file = asset.at("browser_download_url");

@@ -2,13 +2,14 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
-## 1.4.0
+## 1.4.0-beta.1 (27 December 2026)
 
 - **SteamOS:** DuoLight changes the screen. While you play on your device, Gaming Mode has a screen made for it, with its size, speed and HDR. When you leave, the TV has the picture again, and the game goes on all the while. Until now, Gaming Mode restarted for this, and the TV stayed dark until you switched back. To allow it, turn on *Let DuoLight change the screen* in the panel once, or run `duoshine screen on`. Needs DuoLight 1.3.0.
 - **SteamOS:** HDR fits your device's screen. Games are told how bright it really gets, and so is the device. Until now, it was a fixed figure of 4,000 nits.
 - **SteamOS:** on the device's screen, Steam's display settings show the switch for HDR.
 - PyroWave no longer waits behind the game on the graphics card, which cost frames in demanding games.
 - **SteamOS:** if DuoShine is stopped in the middle of a game, the TV and games have their own screen back at once.
+- Prereleases have numbers such as 1.4.0-beta.1 and are found with *Include prereleases* on. Versions before this one don't know such numbers, so the first prerelease has to be installed with the command on its release page.
 - Version 0.5.0 of the panel for Decky.
 
 ## 1.3.1 (27 December 2026)

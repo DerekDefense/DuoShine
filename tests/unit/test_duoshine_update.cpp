@@ -99,6 +99,21 @@ TEST(DuoShineVersionTest, ComparesNumbersAndNotWords) {
   EXPECT_FALSE(is_newer("1.1", "1.0.2"));
 }
 
+TEST(DuoShineVersionTest, PrereleasesComeBeforeTheirRelease) {
+  EXPECT_TRUE(is_newer("1.4.0-beta.1", "1.3.9"));
+  EXPECT_TRUE(is_newer("1.4.0-beta.10", "1.4.0-beta.9"));
+  EXPECT_TRUE(is_newer("1.4.0", "1.4.0-beta.10"));
+  EXPECT_FALSE(is_newer("1.4.0-beta.1", "1.4.0"));
+  EXPECT_FALSE(is_newer("1.4.0-beta.1", "1.4.0-beta.1"));
+  EXPECT_FALSE(is_newer("1.4.0-rc1", "1.3.9"));
+  // The name alone is enough, also if someone forgot to mark it as one.
+  auto list = json::array({published("1.4.0-beta.2"), published("1.4.0-beta.1", true), published("1.3.2")}).dump();
+  EXPECT_EQ(newest(list, "1.3.1", false, FILE_NAME)->version, "1.3.2");
+  EXPECT_EQ(newest(list, "1.3.1", true, FILE_NAME)->version, "1.4.0-beta.2");
+  EXPECT_TRUE(newest(list, "1.3.1", true, FILE_NAME)->prerelease);
+  EXPECT_FALSE(newest(list, "1.4.0", true, FILE_NAME));
+}
+
 TEST(DuoShineVersionTest, VisitsOnlyGitHub) {
   EXPECT_TRUE(may_visit("https://api.github.com/repos/DerekDefense/DuoShine/releases?per_page=30"));
   EXPECT_TRUE(may_visit("https://github.com/DerekDefense/DuoShine/releases/download/v1.1.0/duoshine-windows-installer.exe"));

@@ -9,7 +9,7 @@ set -uo pipefail
 : "${HOME:?}"
 repository=DerekDefense/DuoShine
 duoshine=$HOME/.local/share/duoshine/bin/duoshine notes=$HOME/.config/duoshine/sunshine
-number='^[0-9]+\.[0-9]+\.[0-9]+$'
+number='^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$'
 word() { python3 -c 'import json, sys
 try: found = json.load(sys.stdin)
 except ValueError: found = {}
@@ -66,7 +66,8 @@ tell)
 		newest=$(curl -fsS --proto =https -m 20 -o /dev/null -w '%{redirect_url}' "https://github.com/$repository/releases/latest"); newest=${newest##*/tag/v}
 		[[ $newest =~ $number ]] || { echo "GitHub didn't say which version is the newest. Nothing was changed."; exit 1; }
 	fi
-	if [[ $have == "$newest" || $have =~ $number && $(printf '%s\n' "$have" "$newest" | sort -V | tail -1) == "$have" ]]; then
+	# To sort, 1.2.0~beta.1 is before 1.2.0
+	if [[ $have == "$newest" || $have =~ $number && $(printf '%s\n' "$have" "$newest" | tr - '~' | sort -V | tail -1 | tr '~' -) == "$have" ]]; then
 		echo "You have DuoShine $have. There is nothing newer."; exit 0
 	fi
 	echo "You have DuoShine: $have"

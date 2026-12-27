@@ -7,19 +7,16 @@ name: Release
 # It builds `main` from nothing and puts it through every trial. Then it writes the version and the package's checksum into
 # steamos/install.sh, which becomes a file of the release, and also a commit of its own that carries the version's tag, where
 # DuoShine 1.1.0 and older look for it. GitHub signs which commit and which workflow each file came from.
+# A number such as 1.0.1-beta.1 makes a prerelease, which is offered only to people who chose to include them.
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "The new number, such as 1.0.1"
+        description: "The new number, such as 1.0.1, or 1.0.1-beta.1 for a prerelease"
         required: true
       changes:
         description: "What is new, in a sentence or two"
         required: true
-      prerelease:
-        description: "Only for people who chose to include prereleases"
-        type: boolean
-        default: false
 
 concurrency:
   group: release
@@ -43,9 +40,11 @@ jobs:
           [[ -n $key ]] || { echo "::error::release-key.pub has no key, so this DuoShine would never update itself."; exit 1; }
           grep -qF "$key" docs/security.md || { echo "::error::docs/security.md doesn't name the key in release-key.pub."; exit 1; }
           [[ $GITHUB_REF == refs/heads/main ]] || { echo "::error::Releases are made from main."; exit 1; }
-          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::A version looks like this: 1.0.1"; exit 1; }
-          before=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" -q '.[] | select(.draft | not) | .tag_name' | sed -nE 's/^v([0-9]{1,3}\.[0-9]+\.[0-9]+)$/\1/p')
-          [[ $(printf '%s\n' $before "$VERSION" | sort -V | tail -1) == "$VERSION" ]] && ! grep -qxF "$VERSION" <<<"$before" || { echo "::error::$VERSION isn't newer than what is published:" $before; exit 1; }
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]] || { echo "::error::A version looks like this: 1.0.1, or 1.0.1-beta.1 for a prerelease"; exit 1; }
+          # A prerelease comes after everything there is, and a release after the other releases. To sort, 1.0.1~beta.1 is before 1.0.1.
+          [[ $VERSION == *-* ]] && beta='(-beta\.[0-9]+)?' || beta=
+          before=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" -q '.[] | select(.draft | not) | .tag_name' | sed -nE "s/^v([0-9]{1,3}\.[0-9]+\.[0-9]+$beta)\$/\1/p")
+          [[ $(printf '%s\n' $before "$VERSION" | tr - '~' | sort -V | tail -1 | tr '~' -) == "$VERSION" ]] && ! grep -qxF "$VERSION" <<<"$before" || { echo "::error::$VERSION isn't newer than what is published:" $before; exit 1; }
 
   steamos:
     needs: number
@@ -68,7 +67,6 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
       CHANGES: ${{ inputs.changes }}
-      KIND: ${{ inputs.prerelease && '--prerelease' || '' }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -88,13 +86,15 @@ jobs:
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -qm "DuoShine $VERSION: the installer names it" steamos/install.sh
           git tag -f "v$VERSION" && git push -q -f origin "v$VERSION" # nothing is published under it yet, so it may move
+          kind=; [[ $VERSION != *-* ]] || kind=--prerelease
           {
             printf '%s\n\n' "$CHANGES"
+            [[ -z $kind ]] || printf '**This is a prerelease,** for trying out what comes next. DuoShine offers it once *Include prereleases* is on.\n\n'
             echo "**SteamOS:** in Desktop Mode, in Konsole:"
             printf '\n```bash\ncurl -fsSL https://github.com/%s/releases/download/v%s/install.sh | bash\n```\n\n' "$GITHUB_REPOSITORY" "$VERSION"
             echo "**Windows:** \`duoshine-windows-installer.exe\` below. If you have Sunshine, read [Switching from Sunshine](https://github.com/$GITHUB_REPOSITORY/blob/v$VERSION/docs/guide.md#switching-from-sunshine) first. Streaming from Windows hasn't been tested on a real PC yet."
             printf '\nBuilt from %s in [this run](%s/%s/actions/runs/%s). `checksums.txt` is signed by its maker: see [Verifying a release](https://github.com/%s/blob/main/docs/security.md#verifying-a-release).\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_REPOSITORY"
           } >notes.md
           [[ $(gh release view "v$VERSION" --json isDraft --jq .isDraft 2>/dev/null) != true ]] || gh release delete "v$VERSION" --yes # an earlier draft of this number
-          gh release create "v$VERSION" --draft --verify-tag ${KIND:+"$KIND"} --title "DuoShine $VERSION" --notes-file notes.md files/*
+          gh release create "v$VERSION" --draft --verify-tag ${kind:+"$kind"} --title "DuoShine $VERSION" --notes-file notes.md files/*
           printf 'DuoShine %s waits in DuoSign to be signed and published. Made from %s.\n' "$VERSION" "${GITHUB_SHA:0:7}" | tee -a "$GITHUB_STEP_SUMMARY"

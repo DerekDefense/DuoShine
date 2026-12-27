@@ -32,7 +32,7 @@ namespace duoshine::update {
     std::string sha256;  ///< From the list that the maker signed.
   };
 
-  /// Whether `a` is a newer number than `b`. Only plain numbers such as 1.2.0 count, and a test build, which has none, is older than all.
+  /// Whether `a` is a newer number than `b`. Only numbers such as 1.2.0 count, and 1.2.0-beta.1 for a prerelease of it. A test build, which has none, is older than all.
   bool is_newer(const std::string &a, const std::string &b);
 
   /// Whether this is one of the addresses that GitHub's releases are at, encrypted. DuoShine visits no other, also when it is sent on to one.
