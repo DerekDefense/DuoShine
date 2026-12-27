@@ -22,6 +22,7 @@
 // local includes
 #include "confighttp.h"
 #include "display_device.h"
+#include "duoshine_screen.h"
 #include "duoshine_update.h"
 #include "entry_handler.h"
 #include "globals.h"
@@ -432,7 +433,7 @@ int main(int argc, char *argv[]) {
   // duoshine: at the start of the PC, Gaming Mode may come up after this. As long as it isn't there, nothing can be said about
   // what the graphics card can encode, and devices would be told only of H.264. So look again as soon as there is a picture.
   if (config::video.capture == "gamescope") {
-    platf::streaming_will_stop();  // Gives Steam its own screen size back, if DuoShine stopped in the middle of a game
+    duoshine::screen::reset();  // Gives Steam its own screen back, if DuoShine stopped in the middle of a game
   }
   std::thread gaming_mode_thread {[shutdown_event] {
     while (!shutdown_event->peek() && !video::encoder_found() && config::video.capture == "gamescope") {
@@ -484,6 +485,7 @@ int main(int argc, char *argv[]) {
   httpThread.join();
   configThread.join();
   rtspThread.join();
+  duoshine::screen::give_back();  // duoshine: nobody would later
 
   task_pool.stop();
   task_pool.join();

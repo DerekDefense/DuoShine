@@ -9,7 +9,7 @@
 #   duoshine open              the same in Desktop Mode, in windows. DuoShine's entry in the app menu does this
 #   duoshine check             what this PC can do, for a report. Changes nothing
 #   duoshine report            writes all of that, and the log, into a file on the desktop, without names and addresses
-#   duoshine screen on | off   Gaming Mode on a screen made for your device, with HDR (restarts Gaming Mode, and asks first)
+#   duoshine screen on | off   whether DuoLight can change to a screen made for your device while you play, with HDR
 #   duoshine wake on | off     whether your device can wake this PC from sleep, by cable. On unless you turn it off
 #   duoshine extras            optional steps that need your password, each explained first
 #   duoshine update            says which version is the newest, and asks before installing it
@@ -131,8 +131,8 @@ report) # for whoever has to find out what went wrong. The panel has a button fo
 	where=$(xdg-user-dir DESKTOP 2>/dev/null); [[ -d $where ]] || where=$HOME/Desktop; [[ -d $where ]] || where=$HOME
 	{
 		bash "$0" check
-		say "" "A screen for your device" "========================" "$(bash "$HERE/bin/duoshine-screen")"
-		[[ ! -s $CONFIG/own-screen.txt ]] || { say "" "The last time it went back to the TV"; filter <"$CONFIG/own-screen.txt"; }
+		say "" "The screen for your device" "==========================" "$(bash "$HERE/bin/duoshine-screen")"
+		[[ ! -s $CONFIG/own-screen.txt ]] || { say "" "The last time it was switched off by itself"; filter <"$CONFIG/own-screen.txt"; }
 		say "" "Gaming Mode" "==========="; journalctl --user --since -12h -u gamescope-session.service -u gamescope-session.target -n 1200 --no-pager -o short 2>/dev/null | filter
 		say "" "DuoShine" "========"; bash "$0" log 800
 	} >"$where/DuoShine report.txt" 2>&1
@@ -152,9 +152,8 @@ update)
 	*) say "duoshine update"; exit 1 ;;
 	esac ;;
 uninstall)
-	flag=$XDG_RUNTIME_DIR/duoshine-screen rules=/etc/udev/rules.d/60-duoshine.rules
-	[[ ! -f $flag ]] || bash "$HERE/bin/duoshine-screen" off
-	[[ ! -f $flag ]] || exit 1 # it asked, and the answer was no
+	rules=/etc/udev/rules.d/60-duoshine.rules
+	bash "$HERE/bin/duoshine-screen" off >/dev/null
 	if [[ -t 0 && -e $rules ]]; then
 		say "\`duoshine extras dualsense\` wrote one file outside your home folder: $rules"
 		read -r -p "Remove it too? That needs your password. [y/N] " answer

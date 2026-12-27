@@ -1,83 +1,631 @@
+diff --git a/src/Backends/DRMBackend.cpp b/src/Backends/DRMBackend.cpp
+index e88a4aa..b9e6097 100644
+--- a/src/Backends/DRMBackend.cpp
++++ b/src/Backends/DRMBackend.cpp
+@@ -37,6 +37,7 @@
+ #include "Utils/Parsers.h"
+ #include "Utils/String.h"
+ #include "drm_include.h"
++#include "duoshine.h"
+ #include "edid.h"
+ #include "gamescope_shared.h"
+ #include "gpuvis_trace_utils.h"
+@@ -1420,15 +1421,16 @@ namespace gamescope
+ 		}
+ 		virtual bool SupportsHDR() const override
+ 		{
+-			return false;
++			return GetHDRInfo().bExposeHDRSupport;
+ 		}
+ 		virtual bool IsHDRActive() const override
+ 		{
+-			return false;
++			return g_bOutputHDREnabled && SupportsHDR();
+ 		}
+ 		virtual const BackendConnectorHDRInfo &GetHDRInfo() const override
+ 		{
+-			return m_HDRInfo;
++			const duoshine::Screen *pScreen = duoshine::GetScreen();
++			return pScreen ? pScreen->hdrInfo : m_HDRInfo;
+ 		}
+ 		virtual bool IsVRRActive() const override
+ 		{
+@@ -1436,7 +1438,8 @@ namespace gamescope
+ 		}
+ 		virtual std::span<const BackendMode> GetModes() const override
+ 		{
+-			return m_Modes;
++			const duoshine::Screen *pScreen = duoshine::GetScreen();
++			return pScreen ? pScreen->modes : m_Modes;
+ 		}
+ 
+ 		virtual bool SupportsVRR() const override
+@@ -1446,7 +1449,8 @@ namespace gamescope
+ 
+ 		virtual std::span<const uint8_t> GetRawEDID() const override
+ 		{
+-			return std::span<const uint8_t>{};
++			const duoshine::Screen *pScreen = duoshine::GetScreen();
++			return pScreen ? std::span<const uint8_t>{ pScreen->edid } : std::span<const uint8_t>{};
+ 		}
+ 		virtual std::span<const uint32_t> GetValidDynamicRefreshRates() const override
+ 		{
+@@ -1458,10 +1462,7 @@ namespace gamescope
+ 			displaycolorimetry_t *displayColorimetry, EOTF *displayEOTF,
+ 			displaycolorimetry_t *outputEncodingColorimetry, EOTF *outputEncodingEOTF ) const override
+ 		{
+-			*displayColorimetry = displaycolorimetry_709;
+-			*displayEOTF = EOTF_Gamma22;
+-			*outputEncodingColorimetry = displaycolorimetry_709;
+-			*outputEncodingEOTF = EOTF_Gamma22;
++			duoshine::GetColorimetry( bHDR10, displayColorimetry, displayEOTF, outputEncodingColorimetry, outputEncodingEOTF );
+ 		}
+ 
+ 		virtual const char *GetName() const override
+@@ -1474,7 +1475,7 @@ namespace gamescope
+ 		}
+ 		virtual const char *GetModel() const override
+ 		{
+-			return k_pszVirtualScreenName;
++			return duoshine::GetScreen() ? duoshine::k_pszScreenName : k_pszVirtualScreenName;
+ 		}
+ 
+ 		virtual int Present( const FrameInfo_t *pFrameInfo, bool bAsync ) override
+@@ -1499,8 +1500,119 @@ static gamescope::CDRMHeadlessConnector s_HeadlessConnector;
+ 
+ static GamescopeBroadcastRGBMode_t s_ExternalBroadcastRGBMode = GAMESCOPE_BROADCAST_RGB_MODE_AUTOMATIC;
+ 
++extern int g_nDynamicRefreshHz;
++
++// Nothing reaches the PC's own screens any more once they are left, so they are switched off instead of keeping the last picture.
++static void drm_blank( struct drm_t *drm )
++{
++	const bool bLit = std::any_of( drm->crtcs.begin(), drm->crtcs.end(),
++		[]( auto &pCRTC ) { return pCRTC->GetProperties().ACTIVE->GetCurrentValue() != 0; } );
++	if ( !bLit )
++		return;
++
++	auto Commit = [&]( bool bPlanes )
++	{
++		drmModeAtomicReq *pReq = drmModeAtomicAlloc();
++		defer( drmModeAtomicFree( pReq ) );
++
++		for ( auto &iter : drm->connectors )
++		{
++			auto &props = iter.second.GetProperties();
++			if ( props.CRTC_ID->GetCurrentValue() == 0 )
++				continue;
++
++			props.CRTC_ID->SetPendingValue( pReq, 0, true );
++			for ( auto *pProperty : { &props.Colorspace, &props.HDR_OUTPUT_METADATA, &props.content_type, &props.Broadcast_RGB } )
++				if ( *pProperty )
++					( *pProperty )->SetPendingValue( pReq, 0, true );
++		}
++
++		for ( std::unique_ptr< gamescope::CDRMCRTC > &pCRTC : drm->crtcs )
++		{
++			auto &props = pCRTC->GetProperties();
++			if ( props.ACTIVE->GetCurrentValue() == 0 )
++				continue;
++
++			props.ACTIVE->SetPendingValue( pReq, 0, true );
++			props.MODE_ID->SetPendingValue( pReq, 0, true );
++			if ( props.VRR_ENABLED )
++				props.VRR_ENABLED->SetPendingValue( pReq, 0, true );
++		}
++
++		if ( bPlanes )
++		{
++			for ( std::unique_ptr< gamescope::CDRMPlane > &pPlane : drm->planes )
++			{
++				// Ask the kernel, liftoff moves planes behind our property cache.
++				drmModePlane *pKernelPlane = drmModeGetPlane( drm->fd, pPlane->GetObjectId() );
++				const bool bUsed = pKernelPlane && pKernelPlane->crtc_id != 0;
++				drmModeFreePlane( pKernelPlane );
++				if ( !bUsed )
++					continue;
++
++				pPlane->GetProperties().FB_ID->SetPendingValue( pReq, 0, true );
++				pPlane->GetProperties().CRTC_ID->SetPendingValue( pReq, 0, true );
++			}
++		}
++
++		return drmModeAtomicCommit( drm->fd, pReq, DRM_MODE_ATOMIC_ALLOW_MODESET, nullptr );
++	};
++
++	int ret = Commit( true );
++	if ( ret != 0 && ret != -EACCES )
++		ret = Commit( false );
++
++	auto Finish = [ ret ]( std::optional<gamescope::CDRMAtomicProperty> &oProperty )
++	{
++		if ( !oProperty )
++			return;
++		if ( ret == 0 )
++			oProperty->OnCommit();
++		else
++			oProperty->Rollback();
++	};
++	for ( std::unique_ptr< gamescope::CDRMCRTC > &pCRTC : drm->crtcs )
++		pCRTC->ForEachProperty( Finish );
++	for ( std::unique_ptr< gamescope::CDRMPlane > &pPlane : drm->planes )
++		pPlane->ForEachProperty( Finish );
++	for ( auto &iter : drm->connectors )
++		for ( std::optional<gamescope::CDRMAtomicProperty> &oProperty : iter.second.GetProperties() )
++			Finish( oProperty );
++
++	// -EACCES just means that we're VT-switched away, and are asked again on the way back.
++	if ( ret == 0 )
++		drm_log.infof( "switched the PC's own screens off" );
++	else if ( ret != -EACCES )
++		drm_log.errorf( "could not switch the PC's own screens off: %s", strerror( -ret ) );
++
++	drm_update_screen_disabled( drm );
++}
++
+ static bool setup_best_connector(struct drm_t *drm, bool force, bool initial)
+ {
++	const bool bScreenChanged = duoshine::UpdateScreen();
++	if ( duoshine::GetScreen() )
++	{
++		// Whatever is plugged in or out meanwhile.
++		if ( bScreenChanged || drm->pConnector )
++		{
++			drm_unset_connector( drm );
++			drm->pending.mode_id = nullptr;
++			g_nDynamicRefreshHz = 0;
++			g_bRotated = false;
++			g_uOutputRotation = 0;
++
++			const struct wlserver_output_info wlserver_output_info = {
++				.description = duoshine::k_pszScreenName,
++			};
++			wlserver_emit_and_wait( [&] { wlserver_set_output_info(&wlserver_output_info); } );
++			update_connector_display_info_wl( drm );
++		}
++		drm_blank( drm );
++		return true;
++	}
++	force |= bScreenChanged;
++
+ 	if (drm->pConnector && drm->pConnector->GetModeConnector()->connection != DRM_MODE_CONNECTED) {
+ 		drm_log.infof("current connector '%s' disconnected", drm->pConnector->GetName());
+ 		drm->pConnector = nullptr;
+@@ -5633,7 +5745,7 @@ namespace gamescope
+ 
+ 		virtual void HackUpdatePatchedEdid() override
+ 		{
+-			if ( !g_DRM.pConnector )
++			if ( !g_DRM.pConnector || duoshine::GetScreen() )
+ 				return;
+ 
+ 			WritePatchedEdid( g_DRM.pConnector->GetRawEDID(), g_DRM.pConnector->GetHDRInfo(), g_bRotated );
 diff --git a/src/Backends/HeadlessBackend.cpp b/src/Backends/HeadlessBackend.cpp
-index 16e6536..9e9e606 100644
+index 16e6536..0c44033 100644
 --- a/src/Backends/HeadlessBackend.cpp
 +++ b/src/Backends/HeadlessBackend.cpp
-@@ -2,10 +2,29 @@
+@@ -2,6 +2,9 @@
  #include "rendervulkan.hpp"
  #include "wlserver.hpp"
  #include "refresh_rate.h"
-+#include "convar.h"
-+#include "main.hpp"
-+#include "color_helpers.h"
++#include "duoshine.h"
 +
-+#include <algorithm>
-+#include <cstdlib>
++#include <atomic>
  
  extern int g_nPreferredOutputWidth;
  extern int g_nPreferredOutputHeight;
+@@ -20,7 +23,7 @@ namespace gamescope
  
-+// The screen's size and speed while it runs: gamescopectl duoshine_screen 2670x1878@120
-+static gamescope::ConVar<std::string> cv_duoshine_screen{ "duoshine_screen", "", "Size and speed of the headless screen, as WIDTHxHEIGHT@HZ.",
-+	[]( gamescope::ConVar<std::string> &cv )
-+	{
-+		int nWidth = 0, nHeight = 0, nRefresh = 0;
-+		if ( sscanf( cv.Get().c_str(), "%dx%d@%d", &nWidth, &nHeight, &nRefresh ) != 3 ||
-+			 nWidth < 128 || nHeight < 128 || nWidth > 8192 || nHeight > 8192 || nRefresh < 10 || nRefresh > 480 )
-+			return;
-+		g_nOutputWidth = nWidth;
-+		g_nOutputHeight = nHeight;
-+		g_nOutputRefresh = gamescope::ConvertHztomHz( nRefresh );
-+	} };
-+
- namespace gamescope
- {
-     class CHeadlessConnector final : public CBaseBackendConnector
-@@ -13,6 +32,14 @@ namespace gamescope
-     public:
-         CHeadlessConnector()
+         virtual gamescope::GamescopeScreenType GetScreenType() const override
          {
-+            // DUOSHINE_HDR is how bright the client's screen gets, in nits.
-+            if ( const char *pszNits = getenv( "DUOSHINE_HDR" ); pszNits && atoi( pszNits ) > 0 )
-+            {
-+                m_HDRInfo.bExposeHDRSupport = true;
-+                m_HDRInfo.eOutputEncodingEOTF = EOTF_PQ;
-+                m_HDRInfo.uMaxContentLightLevel = std::clamp( atoi( pszNits ), 400, 10000 );
-+                m_HDRInfo.uMaxFrameAverageLuminance = m_HDRInfo.uMaxContentLightLevel / 2;
-+            }
+-            return GAMESCOPE_SCREEN_TYPE_INTERNAL;
++            return duoshine::GetScreen() ? GAMESCOPE_SCREEN_TYPE_EXTERNAL : GAMESCOPE_SCREEN_TYPE_INTERNAL;
          }
-         virtual ~CHeadlessConnector()
+         virtual GamescopePanelOrientation GetCurrentOrientation() const override
          {
-@@ -28,11 +55,11 @@ namespace gamescope
+@@ -28,15 +31,16 @@ namespace gamescope
          }
          virtual bool SupportsHDR() const override
          {
 -            return false;
-+            return m_HDRInfo.bExposeHDRSupport;
++            return GetHDRInfo().bExposeHDRSupport;
          }
          virtual bool IsHDRActive() const override
          {
 -            return false;
-+            return m_HDRInfo.bExposeHDRSupport;
++            return g_bOutputHDREnabled && SupportsHDR();
          }
          virtual const BackendConnectorHDRInfo &GetHDRInfo() const override
          {
-@@ -66,10 +93,11 @@ namespace gamescope
+-            return m_HDRInfo;
++            const duoshine::Screen *pScreen = duoshine::GetScreen();
++            return pScreen ? pScreen->hdrInfo : m_HDRInfo;
+         }
+ 		virtual bool IsVRRActive() const override
+ 		{
+@@ -44,7 +48,8 @@ namespace gamescope
+ 		}
+         virtual std::span<const BackendMode> GetModes() const override
+         {
+-            return std::span<const BackendMode>{};
++            const duoshine::Screen *pScreen = duoshine::GetScreen();
++            return pScreen ? std::span<const BackendMode>{ pScreen->modes } : std::span<const BackendMode>{};
+         }
+ 
+         virtual bool SupportsVRR() const override
+@@ -54,7 +59,8 @@ namespace gamescope
+ 
+         virtual std::span<const uint8_t> GetRawEDID() const override
+         {
+-            return std::span<const uint8_t>{};
++            const duoshine::Screen *pScreen = duoshine::GetScreen();
++            return pScreen ? std::span<const uint8_t>{ pScreen->edid } : std::span<const uint8_t>{};
+         }
+         virtual std::span<const uint32_t> GetValidDynamicRefreshRates() const override
+         {
+@@ -66,10 +72,7 @@ namespace gamescope
              displaycolorimetry_t *displayColorimetry, EOTF *displayEOTF,
              displaycolorimetry_t *outputEncodingColorimetry, EOTF *outputEncodingEOTF ) const override
          {
 -			*displayColorimetry = displaycolorimetry_709;
-+			const bool bHDR = bHDR10 && m_HDRInfo.bExposeHDRSupport;
-+			*displayColorimetry = bHDR ? displaycolorimetry_2020 : displaycolorimetry_709;
- 			*displayEOTF = EOTF_Gamma22;
+-			*displayEOTF = EOTF_Gamma22;
 -			*outputEncodingColorimetry = displaycolorimetry_709;
 -			*outputEncodingEOTF = EOTF_Gamma22;
-+			*outputEncodingColorimetry = bHDR ? displaycolorimetry_2020 : displaycolorimetry_709;
-+			*outputEncodingEOTF = bHDR ? EOTF_PQ : EOTF_Gamma22;
++			duoshine::GetColorimetry( bHDR10, displayColorimetry, displayEOTF, outputEncodingColorimetry, outputEncodingEOTF );
          }
  
          virtual const char *GetName() const override
+@@ -168,11 +171,12 @@ namespace gamescope
+ 
+ 		virtual void DirtyState( bool bForce, bool bForceModeset ) override
+ 		{
++			m_bDirty = true;
+ 		}
+ 
+ 		virtual bool PollState() override
+ 		{
+-			return false;
++			return m_bDirty.exchange( false ) && duoshine::UpdateScreen();
+ 		}
+ 
+ 		virtual std::shared_ptr<BackendBlob> CreateBackendBlob( const std::type_info &type, std::span<const uint8_t> data ) override
+@@ -200,7 +204,7 @@ namespace gamescope
+ 		}
+ 		virtual IBackendConnector *GetConnector( GamescopeScreenType eScreenType ) override
+ 		{
+-			if ( eScreenType == GAMESCOPE_SCREEN_TYPE_INTERNAL )
++			if ( eScreenType == m_Connector.GetScreenType() )
+ 				return &m_Connector;
+ 
+ 			return nullptr;
+@@ -264,6 +268,7 @@ namespace gamescope
+ 	private:
+ 
+         CHeadlessConnector m_Connector;
++		std::atomic<bool> m_bDirty = false;
+ 	};
+ 
+ 	/////////////////////////
+diff --git a/src/duoshine.cpp b/src/duoshine.cpp
+new file mode 100644
+index 0000000..561c475
+--- /dev/null
++++ b/src/duoshine.cpp
+@@ -0,0 +1,257 @@
++#include "duoshine.h"
++
++#include "color_helpers.h"
++#include "convar.h"
++#include "edid.h"
++#include "log.hpp"
++#include "main.hpp"
++#include "refresh_rate.h"
++#include "steamcompmgr.hpp"
++#include "wlserver.hpp"
++
++#include <algorithm>
++#include <atomic>
++#include <climits>
++#include <cstdio>
++#include <cstring>
++#include <mutex>
++
++extern gamescope::ConVar<bool> cv_hdr_enabled;
++
++static LogScope s_Log( "duoshine" );
++
++namespace duoshine
++{
++	struct Wish
++	{
++		int nWidth = 0, nHeight = 0, nRefresh = 0, nNits = 0;
++		bool operator==( const Wish & ) const = default;
++	};
++
++	static std::mutex s_WishMutex;
++	static Wish s_Wish;
++
++	// Changed on steamcompmgr's thread while wlserver's waits, so either may read it.
++	static Screen s_Screen;
++	static std::atomic<bool> s_bInUse = false;
++
++	static gamescope::ConVar<std::string> cv_duoshine_screen{ "duoshine_screen", "tv",
++		"A screen made for the device that is streamed to: WIDTHxHEIGHT@HZ, or WIDTHxHEIGHT@HZ:NITS with HDR. \"tv\" for the PC's own.",
++		[]( gamescope::ConVar<std::string> &cv )
++		{
++			Wish wish;
++			if ( const std::string sWish = cv.Get(); sWish != "tv" )
++			{
++				if ( sscanf( sWish.c_str(), "%dx%d@%d:%d", &wish.nWidth, &wish.nHeight, &wish.nRefresh, &wish.nNits ) < 3 ||
++					 wish.nWidth < 128 || wish.nHeight < 128 || wish.nWidth > 8192 || wish.nHeight > 8192 ||
++					 wish.nRefresh < 10 || wish.nRefresh > 480 || wish.nNits < 0 || wish.nNits > 10000 )
++				{
++					s_Log.errorf( "Not a screen: %s", sWish.c_str() );
++					return;
++				}
++			}
++
++			{
++				std::scoped_lock lock{ s_WishMutex };
++				if ( s_Wish == wish )
++					return;
++				s_Wish = wish;
++			}
++
++			if ( gamescope::IBackend *pBackend = GetBackend() )
++			{
++				pBackend->DirtyState( true );
++				nudge_steamcompmgr();
++			}
++		} };
++
++	static void SetChecksum( uint8_t *pBlock )
++	{
++		uint8_t uSum = 0;
++		for ( int i = 0; i < 127; i++ )
++			uSum += pBlock[i];
++		pBlock[127] = uint8_t( 0u - uSum );
++	}
++
++	static std::vector<uint8_t> MakeEdid( const Screen &screen )
++	{
++		std::vector<uint8_t> edid = gamescope::GenerateSimpleEdid( screen.nWidth, screen.nHeight );
++
++		// Display P3, what Apple's screens show.
++		static constexpr uint8_t s_DisplayP3[] = { 0xee, 0x91, 0xa3, 0x54, 0x4c, 0x99, 0x26, 0x0f, 0x50, 0x54 };
++		memcpy( &edid[0x19], s_DisplayP3, sizeof( s_DisplayP3 ) );
++
++		// The size in centimetres isn't known.
++		edid[0x15] = edid[0x16] = 0;
++
++		const uint64_t ulPixels = uint64_t( screen.nWidth + 80 ) * ( screen.nHeight + 49 ) * screen.nRefresh;
++		for ( int i = 0x36; i < 0x7e; i += 18 )
++		{
++			uint8_t *pDesc = &edid[i];
++			if ( pDesc[0] || pDesc[1] )
++			{
++				const uint32_t uClock = uint32_t( std::min<uint64_t>( ulPixels / 10'000, 0xffff ) );
++				pDesc[0] = uClock & 0xff;
++				pDesc[1] = uClock >> 8;
++				pDesc[3] = 80;                     // Blank beside the picture
++				pDesc[4] &= 0xf0;
++				pDesc[6] = 49;                     // and below it
++				pDesc[7] &= 0xf0;
++				pDesc[8] = 16;
++				pDesc[9] = 32;
++				pDesc[10] = ( 3 << 4 ) | 5;
++				pDesc[11] = 0;
++				pDesc[12] = pDesc[13] = pDesc[14] = 0;
++			}
++			else if ( pDesc[3] == 0xfc )
++			{
++				memcpy( &pDesc[5], "DuoShine\n    ", 13 );
++			}
++			else if ( pDesc[3] == 0xfd )
++			{
++				pDesc[5] = std::min( screen.nRefresh, 40 );
++				pDesc[6] = std::min( screen.nRefresh, 255 );
++				pDesc[7] = 15;
++				pDesc[8] = std::min( ( screen.nHeight + 49 ) * screen.nRefresh / 1000 + 1, 255 );
++				pDesc[9] = uint8_t( std::min<uint64_t>( ulPixels / 10'000'000 + 1, 255 ) );
++			}
++		}
++		SetChecksum( edid.data() );
++
++		// Gamescope's own extension doesn't say where its blocks end, so nobody finds the one about HDR in it.
++		static constexpr uint8_t s_HDR[] = {
++			0xe3, 0x05, 0x80, 0x00,                   // BT.2020
++			0xe6, 0x06, 0x05, 0x01, 0x00, 0x00, 0x00, // HDR10. How bright is filled in by PatchEdid.
++		};
++		uint8_t *pExtension = &edid[128];
++		std::fill( pExtension + 2, pExtension + 128, 0 );
++		pExtension[2] = 4;
++		if ( screen.nNits > 0 )
++		{
++			memcpy( pExtension + 4, s_HDR, sizeof( s_HDR ) );
++			pExtension[2] += sizeof( s_HDR );
++		}
++		SetChecksum( pExtension );
++
++		if ( auto oPatched = gamescope::PatchEdid( edid, screen.hdrInfo, false ) )
++			return *oPatched;
++		return edid;
++	}
++
++	static Screen MakeScreen( const Wish &wish )
++	{
++		Screen screen;
++		screen.nWidth = wish.nWidth;
++		screen.nHeight = wish.nHeight;
++		screen.nRefresh = wish.nRefresh;
++		screen.nNits = wish.nNits;
++		screen.modes = { gamescope::BackendMode{ uint32_t( wish.nWidth ), uint32_t( wish.nHeight ), uint32_t( wish.nRefresh ) } };
++		if ( wish.nNits > 0 )
++		{
++			screen.hdrInfo.bExposeHDRSupport = true;
++			screen.hdrInfo.bAlwaysPatchEdid = true;
++			screen.hdrInfo.eOutputEncodingEOTF = EOTF_PQ;
++			screen.hdrInfo.uMaxContentLightLevel = std::max( wish.nNits, 100 );
++			screen.hdrInfo.uMaxFrameAverageLuminance = screen.hdrInfo.uMaxContentLightLevel / 2;
++		}
++		screen.edid = MakeEdid( screen );
++		return screen;
++	}
++
++	static std::string GetEdidFile()
++	{
++		const char *pszPath = gamescope::GetPatchedEdidPath();
++		return pszPath ? std::string{ pszPath } + ".duoshine" : std::string{};
++	}
++
++	static void WriteEdid( const std::vector<uint8_t> &edid )
++	{
++		const std::string sPath = GetEdidFile();
++		if ( sPath.empty() )
++			return;
++
++		const std::string sTmpPath = sPath + ".tmp";
++		bool bWritten = false;
++		if ( FILE *pFile = fopen( sTmpPath.c_str(), "wb" ) )
++		{
++			bWritten = fwrite( edid.data(), 1, edid.size(), pFile ) == edid.size();
++			bWritten &= fclose( pFile ) == 0;
++		}
++		if ( !bWritten || rename( sTmpPath.c_str(), sPath.c_str() ) != 0 )
++			s_Log.errorf_errno( "Couldn't write %s", sPath.c_str() );
++	}
++
++	const Screen *GetScreen()
++	{
++		return s_bInUse ? &s_Screen : nullptr;
++	}
++
++	const char *GetEdidPath()
++	{
++		static std::string s_sPath;
++		if ( !s_bInUse )
++			return nullptr;
++		s_sPath = GetEdidFile();
++		return s_sPath.empty() ? nullptr : s_sPath.c_str();
++	}
++
++	bool UpdateScreen()
++	{
++		Wish wish;
++		{
++			std::scoped_lock lock{ s_WishMutex };
++			wish = s_Wish;
++		}
++		const bool bWanted = wish.nWidth != 0;
++		if ( bWanted == s_bInUse && ( !bWanted || wish == Wish{ s_Screen.nWidth, s_Screen.nHeight, s_Screen.nRefresh, s_Screen.nNits } ) )
++			return false;
++
++		// What the PC's own screen had, for when it comes back.
++		static int s_nWidth, s_nHeight, s_nRefresh;
++		static bool s_bHDR;
++		if ( !s_bInUse )
++		{
++			s_nWidth = g_nOutputWidth;
++			s_nHeight = g_nOutputHeight;
++			s_nRefresh = g_nOutputRefresh;
++			s_bHDR = cv_hdr_enabled;
++		}
++
++		if ( bWanted )
++		{
++			Screen screen = MakeScreen( wish );
++			WriteEdid( screen.edid );
++			wlserver_emit_and_wait( [&]
++			{
++				s_Screen = std::move( screen );
++				s_bInUse = true;
++			} );
++			g_nOutputWidth = wish.nWidth;
++			g_nOutputHeight = wish.nHeight;
++			g_nOutputRefresh = gamescope::ConvertHztomHz( wish.nRefresh );
++			if ( wish.nNits > 0 )
++				cv_hdr_enabled = true;
++			s_Log.infof( "The device's screen: %dx%d@%d, %d nits", wish.nWidth, wish.nHeight, wish.nRefresh, wish.nNits );
++		}
++		else
++		{
++			wlserver_emit_and_wait( [&] { s_bInUse = false; } );
++			g_nOutputWidth = s_nWidth;
++			g_nOutputHeight = s_nHeight;
++			g_nOutputRefresh = s_nRefresh;
++			cv_hdr_enabled = s_bHDR;
++			s_Log.infof( "Back to the PC's own screen" );
++		}
++		return true;
++	}
++
++	void GetColorimetry( bool bHDR10, displaycolorimetry_t *pDisplay, EOTF *pDisplayEOTF, displaycolorimetry_t *pEncoding, EOTF *pEncodingEOTF )
++	{
++		const Screen *pScreen = GetScreen();
++		const bool bHDR = bHDR10 && pScreen && pScreen->hdrInfo.bExposeHDRSupport;
++		*pDisplay = bHDR ? displaycolorimetry_2020 : displaycolorimetry_709;
++		*pDisplayEOTF = EOTF_Gamma22;
++		*pEncoding = bHDR ? displaycolorimetry_2020 : displaycolorimetry_709;
++		*pEncodingEOTF = bHDR ? EOTF_PQ : EOTF_Gamma22;
++	}
++}
+diff --git a/src/duoshine.h b/src/duoshine.h
+new file mode 100644
+index 0000000..f04a9c7
+--- /dev/null
++++ b/src/duoshine.h
+@@ -0,0 +1,37 @@
++// DuoShine: a screen made for the device that is streamed to. While somebody plays on that device it takes the place of
++// the PC's own screen, without a restart, and afterwards the PC's own comes back.
++#pragma once
++
++#include "backend.h"
++
++#include <vector>
++
++namespace duoshine
++{
++	struct Screen
++	{
++		int nWidth = 0;
++		int nHeight = 0;
++		int nRefresh = 0; // Hz
++		int nNits = 0;    // how bright the device gets, 0 without HDR
++
++		gamescope::BackendConnectorHDRInfo hdrInfo;
++		std::vector<gamescope::BackendMode> modes;
++		std::vector<uint8_t> edid;
++	};
++
++	// The screen in use, or null while it is the PC's own.
++	const Screen *GetScreen();
++
++	// Makes the screen that gamescopectl duoshine_screen asked for the one in use. Only for steamcompmgr's thread.
++	// Returns whether anything changed.
++	bool UpdateScreen();
++
++	// What games are told about the colours.
++	void GetColorimetry( bool bHDR10, displaycolorimetry_t *pDisplay, EOTF *pDisplayEOTF, displaycolorimetry_t *pEncoding, EOTF *pEncodingEOTF );
++
++	// The file with the EDID of the screen in use, where games look for it. Null if there is none.
++	const char *GetEdidPath();
++
++	inline constexpr const char *k_pszScreenName = "DuoShine";
++}
+diff --git a/src/meson.build b/src/meson.build
+index 985adf8..fbbec56 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -119,6 +119,7 @@ src = [
+   'steamcompmgr.cpp',
+   'convar.cpp',
+   'convar_script.cpp',
++  'duoshine.cpp',
+   'commit.cpp',
+   'color_helpers.cpp',
+   'main.cpp',
 diff --git a/src/pipewire.cpp b/src/pipewire.cpp
-index f14f958..7c83db4 100644
+index f14f958..ffb4a6a 100644
 --- a/src/pipewire.cpp
 +++ b/src/pipewire.cpp
 @@ -13,9 +13,16 @@
@@ -138,17 +686,31 @@ index f14f958..7c83db4 100644
  	if (format == SPA_VIDEO_FORMAT_NV12) {
  		spa_pod_builder_add(builder,
  			SPA_FORMAT_VIDEO_colorMatrix, SPA_POD_CHOICE_ENUM_Id(3,
-@@ -165,6 +190,9 @@ static std::vector<const struct spa_pod *> build_format_params(struct spa_pod_bu
+@@ -160,11 +185,23 @@ static void build_format_params(struct spa_pod_builder *builder, spa_video_forma
+ }
+ 
+ 
++static bool s_bOfferedHDR = false;
++
++static bool offers_hdr()
++{
++	gamescope::IBackendConnector *pConnector = GetBackend()->GetCurrentConnector();
++	return pConnector && pConnector->SupportsHDR();
++}
++
+ static std::vector<const struct spa_pod *> build_format_params(struct spa_pod_builder *builder)
+ {
  	std::vector<const struct spa_pod *> params;
  
  	build_format_params(builder, SPA_VIDEO_FORMAT_BGRx, params);
 +	// Only on a screen with HDR, where games are told they can use it.
-+	if (GetBackend()->GetCurrentConnector() && GetBackend()->GetCurrentConnector()->SupportsHDR())
++	s_bOfferedHDR = offers_hdr();
++	if (s_bOfferedHDR)
 +		build_format_params(builder, SPA_VIDEO_FORMAT_xBGR_210LE, params);
  	build_format_params(builder, SPA_VIDEO_FORMAT_NV12, params);
  
  	return params;
-@@ -172,6 +200,7 @@ static std::vector<const struct spa_pod *> build_format_params(struct spa_pod_bu
+@@ -172,6 +209,7 @@ static std::vector<const struct spa_pod *> build_format_params(struct spa_pod_bu
  
  static void request_buffer(struct pipewire_state *state)
  {
@@ -156,7 +718,7 @@ index f14f958..7c83db4 100644
  	struct pw_buffer *pw_buffer = pw_stream_dequeue_buffer(state->stream);
  	if (!pw_buffer) {
  		pwr_log.errorf("warning: out of buffers");
-@@ -179,6 +208,8 @@ static void request_buffer(struct pipewire_state *state)
+@@ -179,6 +217,8 @@ static void request_buffer(struct pipewire_state *state)
  	}
  
  	struct pipewire_buffer *buffer = (struct pipewire_buffer *) pw_buffer->user_data;
@@ -165,8 +727,12 @@ index f14f958..7c83db4 100644
  	buffer->copying = true;
  
  	// Past this exchange, the PipeWire thread shares the buffer with the
-@@ -288,7 +319,7 @@ static void dispatch_nudge(struct pipewire_state *state, int fd)
- 	if (s_nCaptureWidth != state->video_info.size.width || s_nCaptureHeight != state->video_info.size.height) {
+@@ -285,10 +325,10 @@ static void dispatch_nudge(struct pipewire_state *state, int fd)
+ 		s_nOutputHeight = g_nOutputHeight;
+ 		calculate_capture_size();
+ 	}
+-	if (s_nCaptureWidth != state->video_info.size.width || s_nCaptureHeight != state->video_info.size.height) {
++	if (s_nCaptureWidth != state->video_info.size.width || s_nCaptureHeight != state->video_info.size.height || offers_hdr() != s_bOfferedHDR) {
  		pwr_log.debugf("renegotiating stream params (size: %dx%d)", s_nCaptureWidth, s_nCaptureHeight);
  
 -		uint8_t buf[4096];
@@ -174,7 +740,7 @@ index f14f958..7c83db4 100644
  		struct spa_pod_builder builder = SPA_POD_BUILDER_INIT(buf, sizeof(buf));
  		std::vector<const struct spa_pod *> format_params = build_format_params(&builder);
  		int ret = pw_stream_update_params(state->stream, format_params.data(), format_params.size());
-@@ -450,6 +481,7 @@ uint32_t spa_format_to_drm(uint32_t spa_format)
+@@ -450,6 +490,7 @@ uint32_t spa_format_to_drm(uint32_t spa_format)
  	switch (spa_format)
  	{
  		case SPA_VIDEO_FORMAT_NV12: return DRM_FORMAT_NV12;
@@ -182,7 +748,7 @@ index f14f958..7c83db4 100644
  		default:
  		case SPA_VIDEO_FORMAT_BGR: return DRM_FORMAT_XRGB8888;
  	}
-@@ -593,7 +625,11 @@ error:
+@@ -593,7 +634,11 @@ error:
  
  static void stream_handle_remove_buffer(void *data, struct pw_buffer *pw_buffer)
  {
@@ -194,7 +760,7 @@ index f14f958..7c83db4 100644
  
  	buffer->buffer = nullptr;
  
-@@ -715,7 +751,7 @@ bool init_pipewire(void)
+@@ -715,7 +760,7 @@ bool init_pipewire(void)
  	s_nOutputHeight = g_nOutputHeight;
  	calculate_capture_size();
  
@@ -204,10 +770,18 @@ index f14f958..7c83db4 100644
  	std::vector<const struct spa_pod *> format_params = build_format_params(&builder);
  
 diff --git a/src/steamcompmgr.cpp b/src/steamcompmgr.cpp
-index 0a5d746..c2b7a79 100644
+index 0a5d746..fbb4f0d 100644
 --- a/src/steamcompmgr.cpp
 +++ b/src/steamcompmgr.cpp
-@@ -331,6 +331,18 @@ static const gamescope_color_mgmt_t k_ScreenshotColorMgmtHDR =
+@@ -89,6 +89,7 @@
+ #include "log.hpp"
+ #include "Utils/Defer.h"
+ #include "win32_styles.h"
++#include "duoshine.h"
+ #include "edid.h"
+ #include "hdmi.h"
+ #include "convar.h"
+@@ -331,6 +332,18 @@ static const gamescope_color_mgmt_t k_ScreenshotColorMgmtHDR =
  	.outputEncodingEOTF = EOTF_PQ,
  };
  
@@ -226,7 +800,7 @@ index 0a5d746..c2b7a79 100644
  //#define COLOR_MGMT_MICROBENCH
  // sudo cpupower frequency-set --governor performance
  
-@@ -680,6 +692,7 @@ update_screenshot_color_mgmt()
+@@ -680,6 +693,7 @@ update_screenshot_color_mgmt()
  {
  	create_color_mgmt_luts(k_ScreenshotColorMgmt, g_ScreenshotColorMgmtLuts);
  	create_color_mgmt_luts(k_ScreenshotColorMgmtHDR, g_ScreenshotColorMgmtLutsHDR);
@@ -234,7 +808,7 @@ index 0a5d746..c2b7a79 100644
  }
  
  bool set_color_sdr_gamut_wideness( float flVal )
-@@ -3102,7 +3115,8 @@ static void paint_pipewire()
+@@ -3102,7 +3116,8 @@ static void paint_pipewire()
  
  	struct FrameInfo_t frameInfo = {};
  	frameInfo.applyOutputColorMgmt = true;
@@ -244,7 +818,7 @@ index 0a5d746..c2b7a79 100644
  	frameInfo.allowVRR             = false;
  	frameInfo.bFadingOut           = false;
  
-@@ -3118,8 +3132,9 @@ static void paint_pipewire()
+@@ -3118,8 +3133,9 @@ static void paint_pipewire()
  	// Apply screenshot-style color management.
  	for ( uint32_t nInputEOTF = 0; nInputEOTF < EOTF_Count; nInputEOTF++ )
  	{
@@ -256,7 +830,7 @@ index 0a5d746..c2b7a79 100644
  	}
  
  	const uint64_t ulFocusAppId = s_pPipewireBuffer->gamescope_info.focus_appid;
-@@ -8691,6 +8706,7 @@ steamcompmgr_exit(void)
+@@ -8691,6 +8707,7 @@ steamcompmgr_exit(void)
  	for ( auto &lut : g_ColorMgmtLutsOverride ) lut.shutdown();
  	for ( auto &lut : g_ScreenshotColorMgmtLuts ) lut.shutdown();
  	for ( auto &lut : g_ScreenshotColorMgmtLutsHDR ) lut.shutdown();
@@ -264,35 +838,17 @@ index 0a5d746..c2b7a79 100644
  
  	if ( statsThreadRun == true )
  	{
-diff --git a/src/wlserver.cpp b/src/wlserver.cpp
-index 8bc0b6c..5019af3 100644
---- a/src/wlserver.cpp
-+++ b/src/wlserver.cpp
-@@ -2045,10 +2045,17 @@ static bool wlsession_create( void ) {
- 	wlserver_set_output_info( &output_info );
+@@ -10524,8 +10541,12 @@ void update_edid_prop()
+ 	if (!filename)
+ 		return;
  
- #if HAVE_SESSION
--	if ( !GetBackend()->IsSessionBased() )
-+	// The headless screen gets its mouse and keyboard the way a real one does, through the login session. Without them it still works.
-+	const bool bInputOnly = !GetBackend()->IsSessionBased() && getenv( "DUOSHINE_INPUT" );
-+	if ( !GetBackend()->IsSessionBased() && !bInputOnly )
- 		return true;
- 
- 	wlserver.wlr.session = wlr_session_create( wlserver.event_loop );
-+	if ( wlserver.wlr.session == nullptr && bInputOnly )
++	if (const char *pszOwnEdid = duoshine::GetEdidPath())
 +	{
-+		wl_log.errorf( "Failed to create session, so there is no mouse or keyboard" );
-+		return true;
++		filename = pszOwnEdid;
 +	}
- 	if ( wlserver.wlr.session == nullptr )
+ 	// Headless: present the virtual screen's identity, not the last display's.
+-	if (GetBackend()->GetCurrentConnector() && GetBackend()->GetCurrentConnector()->IsHeadless())
++	else if (GetBackend()->GetCurrentConnector() && GetBackend()->GetCurrentConnector()->IsHeadless())
  	{
- 		wl_log.errorf( "Failed to create session" );
-@@ -2913,7 +2920,7 @@ static bool wlserver_create( void ) {
- 
- 	wl_signal_add( &wlserver.wlr.multi_backend->events.new_input, &new_input_listener );
- 
--	if ( GetBackend()->IsSessionBased() )
-+	if ( wlserver.wlr.session )
- 	{
- #if HAVE_DRM
- 		wlserver.wlr.libinput_backend = wlr_libinput_backend_create( wlserver.wlr.session );
+ 		const char *pszVirtualEdid = gamescope::EnsureVirtualEdid();
+ 		if (pszVirtualEdid)

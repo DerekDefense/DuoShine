@@ -14,7 +14,7 @@ gaming-mode) # as in try_gamescope.sh, with SteamOS's name service beside it
 	mkdir -p /run/dbus; dbus-daemon --system --fork; stay avahi avahi-daemon; stay bus dbus-daemon --session --address=$DBUS_SESSION_BUS_ADDRESS --nofork; sleep 1
 	stay pipewire pipewire; sleep 1; stay wireplumber wireplumber; stay pulse pipewire-pulse; sleep 2
 	SEATD_VTBOUND=0 stay seatd seatd; sleep 1
-	DUOSHINE_INPUT=1 WLR_LIBINPUT_NO_DEVICES=1 LIBSEAT_BACKEND=seatd stay gamescope /w/trial/gamescope --backend headless -W 3840 -H 2160 -w 1920 -h 1080 -r 60 --xwayland-count 2 -- \
+	WLR_LIBINPUT_NO_DEVICES=1 LIBSEAT_BACKEND=seatd stay gamescope /w/trial/gamescope --backend headless -W 3840 -H 2160 -w 1920 -h 1080 -r 60 --xwayland-count 2 -- \
 		bash -c 'env | grep DISPLAY >/tmp/gs-env; exec sleep 5000'
 	sleep 6
 	DISPLAY=:1 SDL_VIDEODRIVER=x11 SDL_RENDER_DRIVER=software SDL_AUDIODRIVER=dummy stay game ffplay -loglevel error -fs -an -f lavfi -i testsrc2=size=1336x940:rate=60

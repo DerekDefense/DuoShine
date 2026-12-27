@@ -849,6 +849,11 @@ namespace pipewire {
 
     virtual void settled() {}
 
+    // duoshine: how bright the brightest picture can get, in nits. Unless something better is known, as HDR10+ has it.
+    virtual int peak() {
+      return 4000;
+    }
+
     virtual int find_formats() {
       return get_dmabuf_modifiers();
     }
@@ -1042,8 +1047,7 @@ namespace pipewire {
         metadata.whitePoint.x = 0.3127f * 50000;
         metadata.whitePoint.y = 0.3290f * 50000;
 
-        // This is according to HDR10+ standards, should probably be based on actual data
-        metadata.maxDisplayLuminance = 4000;
+        metadata.maxDisplayLuminance = peak();
         metadata.minDisplayLuminance = 1;
 
         // These are content-specific metadata parameters that this interface doesn't give us

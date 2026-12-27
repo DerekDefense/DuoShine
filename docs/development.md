@@ -8,11 +8,12 @@ Every change to Sunshine's own files is marked `duoshine` in a comment. `git dif
 
 | Path | Contents |
 | --- | --- |
-| `src/duoshine.*` | the interface for clients: `/serverinfo` contains `<DuoShine>1</DuoShine>`, and on the port for paired devices, `GET /duoshine/background?appid=` hands over the wide picture behind a game, and `GET` and `POST /duoshine/stream` read and change the running stream (`width`, `height`, `fps`, `kilobits`, `protection`, and `codec` together with `bits`, `fullColour` and `hdr`). `can` lists what may be changed, and `refused` says what couldn't be done and why. Once a client has changed the codec, the last two bytes of each frame's header say which one the frame is in (`duoshine::mark()`), so that its decoder can follow. `/api/duoshine` on the settings port gives the same to the panel and the command |
+| `src/duoshine.*` | the interface for clients: `/serverinfo` contains `<DuoShine>1</DuoShine>`, and on the port for paired devices, `GET /duoshine/background?appid=` hands over the wide picture behind a game, and `GET` and `POST /duoshine/stream` read and change the running stream (`width`, `height`, `fps`, `kilobits`, `protection`, `screen`, `peak`, and `codec` together with `bits`, `fullColour` and `hdr`). `can` lists what may be changed, and `refused` says what couldn't be done and why. Once a client has changed the codec, the last two bytes of each frame's header say which one the frame is in (`duoshine::mark()`), so that its decoder can follow. `/api/duoshine` on the settings port gives the same to the panel and the command |
 | `src/video.cpp`, `src/stream.cpp` | a running stream accepts a new configuration. Only the encoder is replaced, and the capture if needed. Frame numbers continue, so the client sees no loss |
 | `src/pyrowave_encode.*`, `third-party/pyrowave` | PyroWave, video format 100. A frame is 8 bytes (width, height, HDR, 0; 16 bits each, little-endian) followed by one PyroWave packet |
 | `src/platform/linux/gamescopegrab.cpp` | capture of Gaming Mode. Gamescope offers its output, not larger than requested, so DuoShine requests the size at which the game has exactly the right size, and crops the rest |
-| `steamos/` | the package: installer, `duoshine` command, virtual screen, patch for Gamescope |
+| `src/duoshine_screen.*` | the screen made for the device: taken before a game starts or is joined, and given back when the last client left. `<DuoScreen>` in `/serverinfo` says whether it can be had (`ready`), needs a restart of Gaming Mode (`restart`) or isn't allowed (`off`). `/launch` and `/resume` take `duoScreen=own` or `tv` and `duoPeak=`, the brightness of the client's screen in nits. `POST /duoshine/stream` takes both as `screen` and `peak` |
+| `steamos/` | the package: installer, `duoshine` command, patch for Gamescope and what starts it |
 | `src/duoshine_signature.*` | whether a release is signed by its maker, in the format of `ssh-keygen -Y sign` |
 | `src/duoshine_update.*` | new versions: the daily look, the choices, and installing after a yes. `GET` and `POST /api/duoshine/update` for the settings page, the panel and the `duoshine` command |
 | `decky/` | the panel in Gaming Mode |
@@ -25,22 +26,26 @@ Every change to Sunshine's own files is marked `duoshine` in a comment. `git dif
 | What | Where |
 | --- | --- |
 | Pairing, game list, H.264 and HEVC | Linux container, software encoder |
-| Size, frame rate, bitrate and error correction changed during a stream, without loss | container: 107 to 190 ms with X11, 11 ms on the virtual screen, about 500 ms with a standard Gamescope |
+| Size, frame rate, bitrate and error correction changed during a stream, without loss | container: 107 to 190 ms with X11, 11 ms on the device's screen, about 500 ms with a standard Gamescope |
 | The SteamOS package on current Arch Linux with Gamescope 3.17.4: pairing, playing, resizing, restoring | GitHub, on every change |
 | Capture of Gamescope 3.16.20 and 3.17.3 with a 4K output, pixel for pixel | container, software Vulkan driver, for which Gamescope needed a test-only change |
 | HDR10 from the patched Gamescope: format and colours | container, with PyroWave and an SDR program |
 | PyroWave: 4:4:4 and 4:2:0, 10 bits, HDR and SDR | container, frames read from memory |
-| 200 folds in a session with HEVC, 80 each with PyroWave and on the virtual screen | container; 40 on GitHub, on every change |
+| 200 folds in a session with HEVC, 80 each with PyroWave and on the device's screen | container; 40 on GitHub, on every change |
 | `duoshine screen`: switching, falling back, undoing, Desktop Mode | container and GitHub, with SteamOS's own session files. Gamescope, Steam and the login screen are stand-ins |
 | Restoring sizes after DuoShine was stopped during a game | container |
-| Mouse and controller input on the virtual screen | GitHub, on every change |
+| The device's screen: taken when it connects, folded, given back when it leaves, a minute after it was lost, and when DuoShine stops | GitHub, on every change. With HDR: container, with PyroWave |
+| The TV, dark while the device plays and back afterwards, also when it is unplugged or plugged in meanwhile | virtual machine, on Linux's virtual screen driver |
+| A controller from the device | GitHub, on every change |
 | Updating from 1.0.0, installing, pairing, uninstalling | GitHub, on every change |
 | Finding a new version, updating to it after a yes, putting the old one back if the new one doesn't start | GitHub, on every change, with a pretend release that is signed for the test |
 | Network traffic | GitHub, on every change |
 | Sunshine's own tests | GitHub, on every change. Those that need a mouse or a graphics card are skipped |
 | Windows: installing with and without Sunshine, updating from 1.0.1, updating itself, name and icon, keeping settings, uninstalling, returning to Sunshine | GitHub's Windows Server 2025, silent installation |
 
-**Not covered:** SteamOS hardware, hardware encoders, capture through DMA-BUF, games that output HDR themselves, a controller's rumble, lights and motion, the panel inside Steam, the icon beside the clock on Windows, and streaming from Windows.
+**Not covered automatically, but in daily use** on one PC with SteamOS 3.10 and a Radeon RX 9000 card: the graphics card's encoders, capture through DMA-BUF, PyroWave at up to 800 Mbps, controllers, waking the PC, and the panel inside Steam.
+
+**Not covered:** other graphics cards, a controller's rumble, lights and motion, the icon beside the clock on Windows, and streaming from Windows.
 
 ## Building
 
@@ -100,9 +105,10 @@ The six security fixes of September 2026 differ from Sunshine's commits only in 
 
 ## Design decisions
 
-- **Gaming Mode is asked, not replaced.** Games get the client's size through the same message Steam uses for its own resolution setting. That needs no special rights, and the TV keeps showing the game. The price is SDR.
-- **The virtual screen is optional,** because the TV stays dark while it is on.
-- **The virtual screen can't lock anyone out.** Its switch is a file in `/run`, which is empty after a start. Every start of the patched Gamescope is on trial for a minute, and SteamOS's own returns if it fails.
+- **Gaming Mode is asked, not replaced,** unless the player allows more. Games get the client's size through the same message Steam uses for its own resolution setting. That needs no special rights, and the TV keeps showing the game. The price is SDR.
+- **A screen for the device is optional,** because it takes a patched Gamescope, on the TV too. Only Gamescope itself can change its screen while a game runs.
+- **It can't lock anyone out.** Every start of the patched Gamescope is on trial for a minute, and every change of the screen for ten seconds. If it ends in that time, the next start is SteamOS's own. Until it was ended in an orderly way once, switching the PC off by force counts as a failure too, because the TV may have stayed dark.
+- **The brightness comes from the client.** Its screen is the one that shows the picture, so games find that figure in the made-up screen's EDID, and the client gets it back with the stream. With the TV's picture it is the TV's.
 - **Libraries that SteamOS lacks** are in `spare/`, and are linked at every start only if they are missing. Using them in place of the system's kept the graphics driver from loading.
 - **PyroWave is offered only if its library works** on the graphics card.
 - **The password of the settings page** is generated by `duoshine run` and kept, with its hash, in `$XDG_RUNTIME_DIR/duoshine`, which is in memory and readable only by the user. Sunshine finds it through its setting `credentials_file`. A password changed in the settings page lasts until the next start.

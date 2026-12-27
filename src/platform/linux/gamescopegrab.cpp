@@ -16,11 +16,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <mutex>
 #include <optional>
 #include <thread>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 // platform includes
 #include <unistd.h>
@@ -32,6 +35,7 @@
 
 // local includes
 #include "pipewire.cpp"
+#include "src/duoshine_screen.h"
 #include "src/pyrowave_encode.h"
 
 namespace gamescope {
@@ -164,10 +168,15 @@ namespace gamescope {
           continue;
         }
         std::array<long, 4> mode {server, wanted[server]->first, wanted[server]->second, 1};
-        XChangeProperty(displays[0], DefaultRootWindow(displays[0]), XInternAtom(displays[0], "GAMESCOPE_XWAYLAND_MODE_CONTROL", False), XA_CARDINAL, 32, PropModeReplace, reinterpret_cast<unsigned char *>(mode.data()), mode.size());
-        XSync(displays[0], False);
-        // Gamescope reads the property when it is told of the change; a second change too soon would hide the first.
-        std::this_thread::sleep_for(30ms);
+        // Gamescope reads the property when it gets to it, and a second change before that would hide the first. Usually it does so
+        // at once. But when its own screen changes meanwhile, as when the TV comes back, it throws the property away unread.
+        for (int i = 0; i < 300 && sizes()[server] != wanted[server]; ++i) {
+          if (i % 25 == 0) {
+            XChangeProperty(displays[0], DefaultRootWindow(displays[0]), XInternAtom(displays[0], "GAMESCOPE_XWAYLAND_MODE_CONTROL", False), XA_CARDINAL, 32, PropModeReplace, reinterpret_cast<unsigned char *>(mode.data()), mode.size());
+            XSync(displays[0], False);
+          }
+          std::this_thread::sleep_for(10ms);
+        }
       }
     }
 
@@ -200,6 +209,23 @@ namespace gamescope {
       }
       XChangeProperty(displays[0], DefaultRootWindow(displays[0]), XInternAtom(displays[0], "DUOSHINE_OWN_SIZES", False), XA_CARDINAL, 32, PropModeReplace, reinterpret_cast<unsigned char *>(n.data()), n.size());
       XSync(displays[0], False);
+    }
+
+    /// Where Gamescope keeps the EDID of the screen in use, for games.
+    std::string edid_file() const {
+      Atom type;
+      int format;
+      unsigned long count;
+      unsigned long left;
+      unsigned char *data = nullptr;
+      std::string file;
+      if (XGetWindowProperty(displays[0], DefaultRootWindow(displays[0]), XInternAtom(displays[0], "GAMESCOPE_DISPLAY_EDID_PATH", False), 0, 1024, False, AnyPropertyType, &type, &format, &count, &left, &data) == Success && data) {
+        if (format == 8) {
+          file.assign(reinterpret_cast<char *>(data), count);
+        }
+        XFree(data);
+      }
+      return file;
     }
 
     void forget() const {
@@ -265,17 +291,28 @@ namespace gamescope {
   /// The shape of Gamescope's output, as last seen.
   static std::atomic<double> output_shape {16.0 / 9};
 
-  /**
-   * @brief After `duoshine screen on`, Gaming Mode has no TV but a screen made for the client, which can be of any size and speed.
-   * @return Whether that is so.
-   */
-  static bool own_screen(int width, int height, int fps) {
-    auto runtime = std::getenv("XDG_RUNTIME_DIR");
-    if (!runtime || access((std::string {runtime} + "/duoshine-screen").c_str(), F_OK) || access("gamescope/gamescopectl", X_OK)) {
-      return false;
-    }
-    auto command = std::format("env -u LD_LIBRARY_PATH GAMESCOPE_WAYLAND_DISPLAY=\"${{GAMESCOPE_WAYLAND_DISPLAY:-gamescope-0}}\" timeout 2 gamescope/gamescopectl duoshine_screen {}x{}@{} >/dev/null 2>&1", width, height, fps);
+  /// Tells DuoShine's own Gamescope which screen to draw for, as "tv" or WIDTHxHEIGHT@HZ:NITS.
+  static bool tell(const std::string &screen) {
+    auto command = std::format("env -u LD_LIBRARY_PATH GAMESCOPE_WAYLAND_DISPLAY=\"${{GAMESCOPE_WAYLAND_DISPLAY:-gamescope-0}}\" timeout 2 gamescope/gamescopectl duoshine_screen {} >/dev/null 2>&1", screen);
     return std::system(command.c_str()) == 0;
+  }
+
+  /// How bright a screen gets by its own account, in nits, 0 if it doesn't say: the HDR block in its EDID.
+  static int peak_in(const std::string &edid_file) {
+    std::ifstream in {edid_file, std::ios::binary};
+    std::vector<unsigned char> edid {std::istreambuf_iterator<char> {in}, {}};
+    for (std::size_t block = 128; block + 128 <= edid.size(); block += 128) {
+      auto b = edid.data() + block;
+      if (b[0] != 2) {
+        continue;
+      }
+      for (int i = 4; i < b[2] && b[2] < 128; i += 1 + (b[i] & 31)) {
+        if (b[i] >> 5 == 7 && (b[i] & 31) >= 4 && b[i + 1] == 6 && i + 4 < b[2] && b[i + 4]) {
+          return (int) std::lround(50 * std::exp2(b[i + 4] / 32.0));
+        }
+      }
+    }
+    return 0;
   }
 
   class gamescope_t: public pipewire::pipewire_display_t {
@@ -301,13 +338,8 @@ namespace gamescope {
 
       if (video::probing) {
         // Encoders are only being tried. Whatever is on the TV stays as it is.
-      } else if (own_screen(wanted_width, wanted_height, std::max(1, (int) std::lround(config_fps)))) {
+      } else if (duoshine::screen::follow(wanted_width, wanted_height, std::max(1, (int) std::lround(config_fps)))) {
         output_shape = (double) wanted_width / wanted_height;
-        if (control_t control; control) {
-          control_t::size_t wanted {wanted_width, wanted_height};
-          control.set_sizes({wanted, wanted});
-        }
-        BOOST_LOG(info) << "[gamescope] Gaming Mode's own screen is now "sv << wanted_width << 'x' << wanted_height;
       } else if (control_t control; control) {
         {
           std::lock_guard lock {sizes_mutex};
@@ -383,6 +415,19 @@ namespace gamescope {
       return false;
     }
 
+    /// What games are told about the brightness, so that the device can show it as it is meant.
+    int peak() override {
+      if (duoshine::screen::in_use()) {
+        return duoshine::screen::nits();
+      }
+      if (control_t control; control) {
+        if (auto nits = peak_in(control.edid_file())) {
+          return nits;
+        }
+      }
+      return 1000;
+    }
+
     /// From here on the display is the game, not the bars around it.
     void settled() override {
       auto game = game_in(width, height, wanted_width, wanted_height);
@@ -414,6 +459,32 @@ namespace platf {
     }
     auto display = std::make_shared<gamescope::gamescope_t>(config);
     return display->init(hwdevice_type, display_name, config) ? nullptr : display;
+  }
+
+  bool gamescope_set_screen(int width, int height, int fps, int nits) {
+    gamescope::control_t control;
+    gamescope::control_t::size_t wanted {width, height};
+    if (control) {
+      std::lock_guard lock {gamescope::sizes_mutex};
+      if (!control.kept()) {
+        control.keep(control.sizes());
+      }
+    }
+    if (!gamescope::tell(std::format("{}x{}@{}:{}", width, height, fps, nits))) {
+      return false;
+    }
+    if (control) {
+      // It changes with its next picture. A game that starts now should find the new screen already.
+      for (int i = 0; i < 150 && control.sizes()[0] != wanted; ++i) {
+        std::this_thread::sleep_for(10ms);
+      }
+      control.set_sizes({wanted, wanted});
+    }
+    return true;
+  }
+
+  bool gamescope_own_screen() {
+    return gamescope::tell("tv");
   }
 
   /// Gives games back the screen they had before.

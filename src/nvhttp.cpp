@@ -26,6 +26,7 @@
 #include "config.h"
 #include "display_device.h"
 #include "duoshine.h"
+#include "duoshine_screen.h"
 #include "file_handler.h"
 #include "globals.h"
 #include "httpcommon.h"
@@ -415,6 +416,8 @@ namespace nvhttp {
     launch_session->continuous_audio = util::from_view(get_arg(args, "continuousAudio", "0"));
     launch_session->gcmap = (int) util::from_view(get_arg(args, "gcmap", "0"));
     launch_session->enable_hdr = util::from_view(get_arg(args, "hdrMode", "0"));
+    launch_session->own_screen = get_arg(args, "duoScreen", "") == "own"sv;  // duoshine
+    launch_session->peak = std::clamp((int) util::from_view(get_arg(args, "duoPeak", "1000")), 100, 10000);  // duoshine
 
     // Encrypted RTSP is enabled with client reported corever >= 1
     auto corever = util::from_view(get_arg(args, "corever", "0"));
@@ -1076,6 +1079,9 @@ namespace nvhttp {
     }
     tree.put("root.ServerCodecModeSupport", codec_mode_flags);
     tree.put("root.DuoShine", duoshine::PROTOCOL);
+    if (auto screen = duoshine::screen::state_name(); !screen.empty()) {
+      tree.put("root.DuoScreen", screen);
+    }
 
     if (!config::nvhttp.external_ip.empty()) {
       tree.put("root.ExternalIP", config::nvhttp.external_ip);
@@ -1166,6 +1172,7 @@ namespace nvhttp {
 
       if (revert_display_configuration) {
         display_device::revert_configuration();
+        duoshine::screen::give_back();
       }
     });
 
@@ -1206,6 +1213,7 @@ namespace nvhttp {
       // the moment. This should be done before probing encoders as it could
       // change the active displays.
       display_device::configure_display(config::video, *launch_session);
+      duoshine::screen::prepare(*launch_session);  // also before the game looks at its screen
 
       // Probe encoders again before streaming to ensure our chosen
       // encoder matches the active GPU (which could have changed
@@ -1312,6 +1320,7 @@ namespace nvhttp {
       // the moment. This should be done before probing encoders as it could
       // change the active displays.
       display_device::configure_display(config::video, *launch_session);
+      duoshine::screen::prepare(*launch_session);  // also before the game looks at its screen
 
       // Probe encoders again before streaming to ensure our chosen
       // encoder matches the active GPU (which could have changed
@@ -1375,6 +1384,9 @@ namespace nvhttp {
 
     // The config needs to be reverted regardless of whether "proc::proc.terminate()" was called or not.
     display_device::revert_configuration();
+    if (rtsp_stream::session_count() == 0) {
+      duoshine::screen::give_back();
+    }
   }
 
   void appasset(resp_https_t response, req_https_t request) {

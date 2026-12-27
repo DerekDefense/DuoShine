@@ -25,7 +25,8 @@ If the terminal doesn't know `duoshine`, use `~/.local/bin/duoshine`.
 | `duoshine address` | shows the PC's address, if the device doesn't find it |
 | `duoshine web` | shows the name and password for all settings at https://localhost:47990. The password changes at every start |
 | `duoshine open` | opens the settings page in Desktop Mode, with the name and password beside it. **DuoShine** in the app menu does the same |
-| `duoshine screen on`, `off` | turns the [virtual screen with HDR](#hdr-and-the-virtual-screen) on or off |
+| `duoshine screen on`, `off` | sets whether DuoLight can [change the screen](#hdr-and-a-screen-for-your-device) while you play |
+| `duoshine screen back` | gives the TV the picture back now |
 | `duoshine wake on`, `off` | sets whether your device can [wake the PC](#waking-the-pc). Without a word, it shows whether it can |
 | `duoshine extras` | shows the [optional extra](#dualsense) |
 | `duoshine check` | shows what the PC supports. Changes nothing |
@@ -53,23 +54,23 @@ With [Decky Loader](https://decky.xyz) installed:
 
 The panel uses the commands above. If Decky stops working after a SteamOS update, streaming still works.
 
-### HDR and the virtual screen
+### HDR and a screen for your device
 
-SteamOS passes Gaming Mode's picture to other programs without HDR. For HDR, DuoShine can run Gaming Mode on a virtual screen that has the size, frame rate and HDR of your device. It uses its own copy of Gamescope for that.
+SteamOS passes on what the TV shows, without HDR and in the TV's shape. DuoLight can do better if you let it change the screen:
 
-```bash
-duoshine screen on
-```
+- **While you play on your device,** Gaming Mode has a screen made for it: its exact size and speed, HDR, and the brightness it can show. The TV is dark.
+- **When you leave,** the TV has the picture again, at once. If the connection was only lost, it waits a minute for your device to come back.
+- **The game goes on** all the while.
 
-Run it in Desktop Mode and return to Gaming Mode, or use the switch in the panel.
+To allow it, turn on *Let DuoLight change the screen* in the panel, or run `duoshine screen on` in Konsole. Gaming Mode restarts once for that, which closes a running game. In DuoLight, *Settings* then has the choice between a screen made for the device and the TV's. This needs DuoLight 1.3.0. Other clients see what is on the TV.
 
-- **The TV stays dark** while the virtual screen is on.
-- **Gaming Mode restarts,** which closes a running game. The command and the panel ask first.
-- **To go back,** use `duoshine screen off`, the switch in the panel, or restart the PC.
-- **If it fails,** SteamOS's own Gaming Mode returns by itself, and the panel and `duoshine screen` show why. The setting is cleared at every start of the PC, and SteamOS's files are not changed.
-- Shortly after a start, the change waits until Steam has run for a minute, because SteamOS resets Steam after several very short sessions.
+Good to know:
 
-Without the virtual screen, streaming works in SDR and the TV keeps showing the game.
+- **DuoShine's own Gamescope draws Gaming Mode from then on,** on the TV too. Gamescope is the program behind Gaming Mode, and SteamOS's own can't change its screen. SteamOS's stays where it is. It may do because of its rights on the PC what DuoShine's may not: go ahead of a game that keeps the graphics card very busy.
+- **If it fails,** SteamOS's own returns by itself, and the panel and `duoshine screen` show why. If the TV should stay dark the first time, switch the PC off by holding its power button. That brings SteamOS's own back too.
+- **To undo it,** use the switch in the panel or `duoshine screen off`. Nothing restarts. SteamOS's own Gamescope returns with the next start of Gaming Mode.
+- **The TV back right now,** without leaving on the device: `duoshine screen back`.
+- Shortly after a start, turning it on waits until Steam has run for a minute, because SteamOS resets Steam after several very short sessions.
 
 ### Waking the PC
 
@@ -166,6 +167,6 @@ From version 1.1.0, DuoShine looks for a new version once a day and tells you. I
 
 - **The device doesn't find the PC:** both must be on the same network, and some routers keep Wi-Fi and cable apart. Enter the PC's address on the device (`duoshine address`).
 - **DuoShine isn't running after a start:** in rare cases it ends in the first second. Its service starts it again after five seconds.
-- **Gaming Mode restarts when a game starts or the device is folded:** SteamOS's Gamescope has a fault that capturing its picture can trigger. DuoShine avoids it, and it didn't occur in 360 folds in a test, but it can't be ruled out. The virtual screen isn't affected. Please [report it](https://github.com/DerekDefense/DuoShine/issues) with the output of `duoshine check`.
+- **Gaming Mode restarts when a game starts or the device is folded:** SteamOS's Gamescope has a fault that capturing its picture can trigger. DuoShine avoids it, and it didn't occur in 360 folds in a test, but it can't be ruled out. DuoShine's own Gamescope, which draws Gaming Mode after `duoshine screen on`, doesn't have it. Please [report it](https://github.com/DerekDefense/DuoShine/issues) with the output of `duoshine check`.
 - **Windows doesn't find programs by name after uninstalling:** the uninstaller, which comes from Sunshine, can damage the last entry of the *Path* variable if it ends in `\`. Open *Edit the system environment variables, Environment Variables, Path* under *System variables*, and replace a `"` at the end of the last line with `\`.
 - **Other settings:** see [Sunshine's documentation](README.md#sunshines-documentation).

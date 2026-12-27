@@ -1,38 +1,41 @@
 #!/bin/bash
-# Stands in for `gamescope` in Gaming Mode's session, only after `duoshine screen on`, and adds the made-up screen to whatever
-# the session asks for.
+# Stands in for `gamescope` in Gaming Mode's session, only after `duoshine screen on`. It starts DuoShine's Gamescope with
+# exactly what the session asks for, so on the TV as always.
 #
 # SteamOS gives Gamescope five seconds to answer and then ends the whole session, this file included. So nothing here waits to
-# see how it goes. Instead, each start leaves a mark that is only taken away after a minute of running with Steam. A start that
-# finds the mark knows that the last one failed, turns the switch off and starts SteamOS's own.
-own=$HOME/.local/share/duoshine/gamescope/gamescope flag=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/duoshine-screen
+# see how it goes. Instead, each start leaves a mark that is only taken away after a minute of running with Steam, or when the
+# session is ended on purpose (`duoshine-screen ended`). A start that finds the mark knows that the last one failed, turns the
+# switch off and starts SteamOS's own. The same goes for the mark that DuoShine leaves while it changes the screen.
+own=$HOME/.local/share/duoshine/gamescope/gamescope flag=$HOME/.config/duoshine/device-screen run=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/duoshine-gamescope
 mark="DuoShine's own Gamescope starts"
-if [[ -f $flag && $(<"$flag") =~ ^([0-9]+)x([0-9]+)@([0-9]+)$ ]]; then
-	extra=(--backend headless -W "${BASH_REMATCH[1]}" -H "${BASH_REMATCH[2]}" -r "${BASH_REMATCH[3]}" --hdr-enabled)
-	now=$(date +%s)
+rm -f "$run"
+if [[ -f $flag ]]; then
+	now=$(date +%s) boot=$(</proc/sys/kernel/random/boot_id) last=$(cat "$flag.last" 2>/dev/null)
 	starts=$(awk -v since=$((now - 900)) '$1 > since' "$flag.starts" 2>/dev/null | wc -l)
-	why=
-	[[ ! -e $flag.trial ]] || why="It went back to the TV by itself: DuoShine's Gamescope ended within a minute."
-	((starts < 6)) || why="It went back to the TV by itself: DuoShine's Gamescope started six times in a quarter of an hour."
-	[[ -x $own ]] || why="It went back to the TV by itself: DuoShine's Gamescope is gone."
+	why= went="It was switched off by itself: DuoShine's Gamescope"
+	# After a power cut only while it is new. Then the PC was perhaps switched off because the TV stayed dark.
+	if [[ -n $last && $last != "$boot" ]]; then
+		[[ ! -e $flag.new ]] || why="It was switched off by itself: the PC was switched off by force while this was new."
+	elif [[ -e $flag.switching ]]; then why="$went ended while it changed the screen."
+	elif [[ -e $flag.trial ]]; then why="$went ended within a minute."; fi
+	((starts < 6)) || why="$went started six times in a quarter of an hour."
+	[[ -x $own ]] || why="$went is gone."
+	rm -f "$flag.switching"
 	if [[ -n $why ]]; then
-		rm -f "$flag" "$flag.trial" "$flag.starts"; echo "$why" >"$flag.why"
+		rm -f "$flag" "$flag".*; echo "$why" >"$flag.why"
 		# Its last words, for `duoshine report`. Beside the start, which has only seconds.
 		(words=$(timeout 20 journalctl --user -u gamescope-session.service -n 4000 --no-pager -o cat 2>/dev/null | awk -v start="$mark" 'index($0, start) { said = "" } { said = said $0 "\n" } END { printf "%s", said }')
-			mkdir -p "$HOME/.config/duoshine"; { date -u '+%Y-%m-%d %H:%M UTC'; echo "$why"; if (($(wc -l <<<"$words") > 160)); then head -n 80 <<<"$words"; echo "[...]"; tail -n 80 <<<"$words"; else echo "$words"; fi; } >"$HOME/.config/duoshine/own-screen.txt") &
-	elif echo "$now" >>"$flag.starts" && : >"$flag.trial"; then
-		words=() done=
-		for word in "$@"; do [[ $word == -- && -z $done ]] && { words+=("${extra[@]}"); done=1; }; words+=("$word"); done
-		[[ -n $done ]] || words+=("${extra[@]}")
-		# The number of this process stays the same when it becomes Gamescope.
+			{ date -u '+%Y-%m-%d %H:%M UTC'; echo "$why"; if (($(wc -l <<<"$words") > 160)); then head -n 80 <<<"$words"; echo "[...]"; tail -n 80 <<<"$words"; else echo "$words"; fi; } >"$HOME/.config/duoshine/own-screen.txt") &
+	elif echo "$now" >>"$flag.starts" && : >"$flag.trial" && echo "$boot" >"$flag.last"; then
+		# The number of this process stays the same when it becomes Gamescope, and tells DuoShine that it can be asked.
+		echo $$ >"$run"
 		(sleep "${DUOSHINE_TRIAL:-60}"; kill -0 $$ 2>/dev/null && systemctl --user is-active --quiet steam-launcher.service && rm -f "$flag.trial") &
 		shopt -s execfail
 		echo "$mark" >&2
 		# SteamOS's own scripts, which it would look for in another place. A script of the user's that needs them would end it.
 		[[ -n ${GAMESCOPE_SCRIPT_PATH-} || ! -d ${scripts:=/usr/share/gamescope/scripts} ]] || export GAMESCOPE_SCRIPT_PATH=$scripts:/etc/gamescope/scripts
-		# HDR up to 1000 nits, and mouse and keyboard through the login session, whether or not there are any yet.
-		DUOSHINE_HDR=1000 DUOSHINE_INPUT=1 WLR_LIBINPUT_NO_DEVICES=1 exec "$own" "${words[@]}"
-		rm -f "$flag" "$flag.trial"
+		exec "$own" "$@"
+		rm -f "$flag" "$flag".* "$run"
 	fi
 fi
 PATH=${PATH//"$HOME/.local/share/duoshine/gamescope/path:"/}

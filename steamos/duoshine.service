@@ -8,6 +8,8 @@ StartLimitBurst=8
 
 [Service]
 ExecStart=%h/.local/share/duoshine/bin/duoshine run
+# If it ended in the middle of a game, the TV has the picture again.
+ExecStopPost=-/bin/bash %h/.local/share/duoshine/bin/duoshine screen back
 # Also when it ends in an orderly way, as it does if another program has one of its ports just then.
 Restart=always
 RestartSec=5

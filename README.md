@@ -19,7 +19,7 @@ What DuoShine adds to Sunshine:
 
 - **Games in the shape of your device.** In Gaming Mode, games are drawn at the exact size of the device's screen, also when it is folded or unfolded during a game.
 - **Settings that change while you play.** Size, frame rate, bitrate, codec, HDR and 4:4:4 change without reconnecting.
-- **HDR from Gaming Mode,** with an optional virtual screen.
+- **A screen made for your device.** If you allow it, DuoLight changes Gaming Mode to a screen with your device's size, speed, HDR and brightness while you play, and the TV has it again when you leave. The game goes on all the while.
 - **[PyroWave](https://github.com/Themaister/pyrowave),** a codec with very low delay at high bitrates, and 4:4:4 colour on graphics cards whose encoders don't offer it.
 - **A panel in Gaming Mode** for pairing, status and quick settings, with [Decky Loader](https://decky.xyz).
 - **Updates with one click.** DuoShine tells you about a new version, and [installs it](docs/guide.md#updating) after you say yes.
@@ -43,7 +43,7 @@ What DuoShine adds to Sunshine:
 
 ## Project status
 
-DuoShine is tested automatically on virtual machines and containers, with a real Gamescope. **It has not been verified on SteamOS hardware, with a real graphics card or on a physical Windows PC yet.** On Windows, only installing and removing has been tested. [Development](docs/development.md#test-coverage) lists what is covered. Reports are welcome.
+DuoShine is in daily use on SteamOS 3.10 with a Radeon RX 9000 graphics card, and is tested automatically on virtual machines and containers. **On Windows, only installing and removing has been tested,** and no physical Windows PC yet. [Development](docs/development.md#test-coverage) lists what is covered. Reports are welcome.
 
 ## Installation
 

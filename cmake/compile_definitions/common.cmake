@@ -85,6 +85,7 @@ set(SUNSHINE_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/crypto.cpp"
         "${CMAKE_SOURCE_DIR}/src/crypto.h"
         "${CMAKE_SOURCE_DIR}/src/duoshine.cpp"
+        "${CMAKE_SOURCE_DIR}/src/duoshine_screen.cpp"
         "${CMAKE_SOURCE_DIR}/src/duoshine.h"
         "${CMAKE_SOURCE_DIR}/src/duoshine_signature.cpp"
         "${CMAKE_SOURCE_DIR}/src/duoshine_signature.h"

@@ -26,6 +26,7 @@ extern "C" {
 #include "config.h"
 #include "display_device.h"
 #include "duoshine.h"
+#include "duoshine_screen.h"
 #include "globals.h"
 #include "input.h"
 #include "logging.h"
@@ -420,6 +421,7 @@ namespace stream {
     std::atomic<bool> marks_codec {false};  // only a client that has changed the codec is told it with each frame
     std::mutex live_mutex;
     session::live_t live;
+    std::atomic<bool> lost {false};  // the connection broke, and nobody left
   };
 
   /**
@@ -650,6 +652,7 @@ namespace stream {
         return;
       }
 
+      auto silent = std::chrono::steady_clock::now() + config::stream.ping_timeout - session->pingTimeout;  // duoshine
       session->pingTimeout = std::chrono::steady_clock::now() + config::stream.ping_timeout;
 
       switch (event.type) {
@@ -667,6 +670,8 @@ namespace stream {
           break;
         case ENET_EVENT_TYPE_DISCONNECT:
           BOOST_LOG(info) << "CLIENT DISCONNECTED"sv;
+          // duoshine: it says something ten times a second, so after a silence it didn't leave but was lost
+          session->lost = silent > 2s;
           // No more clients to send video data to ^_^
           if (session->state == session::state_e::RUNNING) {
             session::stop(*session);
@@ -1163,6 +1168,7 @@ namespace stream {
           if (now > session->pingTimeout) {
             auto address = session->control.peer ? platf::from_sockaddr((sockaddr *) &session->control.peer->address.address) : session->control.expected_peer_address;
             BOOST_LOG(info) << address << ": Ping Timeout"sv;
+            session->lost = true;  // duoshine
             session::stop(*session);
           }
 
@@ -2047,7 +2053,7 @@ namespace stream {
           display_device::revert_configuration();
         }
 
-        platf::streaming_will_stop();
+        duoshine::screen::over(session.lost);  // and platf::streaming_will_stop(), when the PC has its own screen back
       }
 
       BOOST_LOG(debug) << "Session ended"sv;
@@ -2087,6 +2093,7 @@ namespace stream {
       // If this is the first session, invoke the platform callbacks
       if (++running_sessions == 1) {
         platf::streaming_will_start();
+        duoshine::screen::playing();
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
         system_tray::update_tray_playing(proc::proc.get_last_run_app_name());
 #endif

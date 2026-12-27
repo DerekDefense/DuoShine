@@ -13,6 +13,8 @@
 // local includes
 #include "config.h"
 #include "duoshine.h"
+#include "duoshine_screen.h"
+#include "globals.h"
 #include "pyrowave_encode.h"
 #include "logging.h"
 #include "platform/common.h"
@@ -97,6 +99,9 @@ namespace duoshine {
     using nlohmann::json;
     json answer {{"version", PROJECT_VERSION}, {"can", {"size", "speed", "bitrate", "protection", "codec"}}};
     json refused = json::object();
+    if (screen::state() == screen::state_e::ready) {
+      answer["can"].push_back("screen");
+    }
 
     auto session = rtsp_stream::find_session(address);
     if (session && !body.empty()) {
@@ -144,6 +149,21 @@ namespace duoshine {
           std::lock_guard lock {mutex};
           failures.erase(session.get());
         }
+        // Another screen, or another brightness, for the game that is running. Everything else follows from there.
+        if (wish.contains("screen") || wish.contains("peak")) {
+          auto name = wish.value("screen", screen::in_use() ? "own"s : "tv"s);
+          auto peak = number("peak", screen::nits() ? screen::nits() : 1000, 100, 10000);
+          auto before = std::pair {screen::in_use(), screen::nits()};
+          if (name != "own" && name != "tv") {
+            refused["screen"] = "Not understood.";
+          } else if (auto why = screen::change(name == "own", live.hdr ? peak : 0, live.width, live.height, live.fps); !why.empty()) {
+            refused["screen"] = why;
+          }
+          // A client says it with every change
+          if (before != std::pair {screen::in_use(), screen::nits()}) {
+            mail::man->event<int>(mail::switch_display)->raise(-1);
+          }
+        }
         stream::session::change(*session, live);
       } catch (const json::exception &e) {
         refused["request"] = "Not understood.";
@@ -161,6 +181,7 @@ namespace duoshine {
         auto stream = describe(it->second);
         stream["kilobits"] = live.kilobits;
         stream["protection"] = live.protection;
+        stream["screen"] = screen::in_use() ? "own" : "tv";
         stream["capture"] = config::video.capture.empty() ? "automatic" : config::video.capture;
         answer["stream"] = stream;
       }

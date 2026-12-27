@@ -2,7 +2,7 @@ import { callable, definePlugin, toaster } from "@decky/api";
 import { ButtonItem, ConfirmModal, DialogButton, Field, Focusable, Navigation, PanelSection, PanelSectionRow, QuickAccessTab, ToggleField, showModal, staticClasses } from "@decky/ui";
 import { FC, useEffect, useState } from "react";
 
-type Stream = { width: number; height: number; fps: number; kilobits: number; codec: string; encoder: string; hdr: boolean; bits: number; fullColour: boolean };
+type Stream = { width: number; height: number; fps: number; kilobits: number; codec: string; encoder: string; hdr: boolean; bits: number; fullColour: boolean; screen?: string };
 type Waiting = { id: string; name: string; address: string };
 type Update = {
   version?: string; automatic?: boolean; prereleases?: boolean; checking?: boolean; checked?: number; streaming?: boolean; canInstall?: boolean; panel?: string;
@@ -215,7 +215,7 @@ const Panel: FC = () => {
         {state.streams?.map((s, i) => (
           <PanelSectionRow key={i}>
             <Field label={`${s.width} × ${s.height} at ${s.fps} fps`}
-              description={`${codecs[s.codec] ?? s.codec}, ${s.hdr ? "HDR" : "SDR"}, ${s.bits}-bit ${s.fullColour ? "4:4:4" : "4:2:0"}, up to ${Math.round(s.kilobits / 1000)} Mbps`} />
+              description={`${codecs[s.codec] ?? s.codec}, ${s.hdr ? "HDR" : "SDR"}, ${s.bits}-bit ${s.fullColour ? "4:4:4" : "4:2:0"}, up to ${Math.round(s.kilobits / 1000)} Mbps${s.screen === "own" ? ", on its own screen. The TV returns when you leave" : ""}`} />
           </PanelSectionRow>
         ))}
         {!state.streams?.length && state.running && (
@@ -242,7 +242,8 @@ const Panel: FC = () => {
               onChange={async (on) => { setState({ ...state, games: on }); await showGames(on); refresh(); }} />
           </PanelSectionRow>
           <PanelSectionRow>
-            <ToggleField label="A screen for your device" description={state.why || "Gaming Mode at the device’s own size and speed, with HDR. The TV stays dark"} checked={!!state.screen && state.screen !== "off"}
+            <ToggleField label="Let DuoLight change the screen" checked={!!state.screen && state.screen !== "off"}
+              description={state.screen === "restart" ? "Counts from the next start of Gaming Mode" : state.why || "While you play, Gaming Mode has your device’s own size, speed and HDR. When you leave, the TV has it again"}
               onChange={(on) => askForScreen(on)} />
           </PanelSectionRow>
           {state.wake && !["none", "other"].includes(state.wake) && (
@@ -267,19 +268,21 @@ const SaveReport: FC = () => {
   return <ButtonItem layout="below" disabled={busy} description="What this PC can do and what went wrong, without names and addresses" onClick={save}>Save a report</ButtonItem>;
 };
 
-/** Changing the screen restarts Gaming Mode, so it is explained and asked first. */
-const askForScreen = (on: boolean) => showModal(
-  <ConfirmModal
-    strTitle={on ? "Move Gaming Mode to your device?" : "Bring Gaming Mode back to the TV?"}
-    strDescription={on
-      ? "Gaming Mode restarts on a screen made for your device: its exact size and speed, with HDR. The TV stays dark and a running game is closed. If Steam has only just started, it waits until its first minute is over. Then open DuoLight again. This switch brings the TV back, and so does restarting the PC."
-      : "Gaming Mode restarts on the TV. A running game is closed."}
-    strOKButtonText={on ? "Move it" : "Use the TV"}
-    onOK={async () => {
-      const answer = await ownScreen(on);
-      if (answer) toaster.toast({ title: "DuoShine", body: answer });
-    }} />,
-);
+/** On restarts Gaming Mode once, so it is explained and asked first. Off ends nothing. */
+const askForScreen = async (on: boolean) => {
+  const change = async () => {
+    const answer = await ownScreen(on);
+    if (answer) toaster.toast({ title: "DuoShine", body: answer });
+  };
+  if (!on) return change();
+  showModal(
+    <ConfirmModal
+      strTitle="Let DuoLight change the screen?"
+      strDescription="While you play on your device, Gaming Mode is on a screen made for it, and the TV is dark. When you leave, the TV has it again, and your game goes on all the while. For this, DuoShine’s own version of the program that draws Gaming Mode takes over, on the TV too. If it ever fails, SteamOS’s own returns by itself. Gaming Mode restarts once now, and a running game is closed. If Steam has only just started, that waits until its first minute is over."
+      strOKButtonText="Restart Gaming Mode"
+      onOK={change} />,
+  );
+};
 
 /** Two screens meeting at a fold. */
 const Icon: FC = () => (

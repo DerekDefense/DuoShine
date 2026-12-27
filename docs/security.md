@@ -100,7 +100,7 @@ gh attestation verify duoshine-steamos.tar.gz --repo DerekDefense/DuoShine
 
 ## Known limits
 
-- DuoShine has been tested in containers and virtual machines, not yet on SteamOS hardware, with a real graphics card, or on a physical Windows PC.
+- DuoShine is in daily use on one SteamOS PC. Otherwise it has been tested in containers and virtual machines, and not yet on a physical Windows PC.
 - It needs PipeWire, which SteamOS always has, and doesn't start without it.
 - In rare cases, 1 of 120 starts in a test, it ends in the first second. Its service starts it again after five seconds.
 

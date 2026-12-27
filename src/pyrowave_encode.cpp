@@ -41,6 +41,7 @@ namespace pyrowave {
     struct library_t {
 #define DUOSHINE_PYROWAVE(x) \
   x(pyrowave_create_default_device) \
+    x(pyrowave_device_set_queue_type) \
     x(pyrowave_device_destroy) \
       x(pyrowave_encoder_create) \
         x(pyrowave_encoder_destroy) \
@@ -100,6 +101,9 @@ namespace pyrowave {
         if (auto result = library().pyrowave_create_default_device(&device); result != PYROWAVE_SUCCESS) {
           BOOST_LOG(warning) << "PyroWave: no usable graphics card ("sv << result << ')';
           device = nullptr;
+        } else {
+          // Beside the game instead of behind it: a demanding one keeps the graphics queue busy.
+          library().pyrowave_device_set_queue_type(device, VK_QUEUE_COMPUTE_BIT);
         }
       }
 
