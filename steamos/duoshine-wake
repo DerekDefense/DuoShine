@@ -33,13 +33,20 @@ set_all() { # `sudo`, or nothing
 	done < <(wired)
 }
 
+# Whether the card takes part. One on USB says so one level up.
+ready() {
+	local at=$CARDS/$1/device
+	[[ ! -e $at/bInterfaceNumber ]] || at=$at/..
+	[[ $(cat "$at/power/wakeup" 2>/dev/null) == enabled ]]
+}
+
 # One word: on, off, password (SteamOS wants one), card (it doesn't take part), other (somebody chose something else), none (no cable)
 state() {
 	local id card any=none
 	[[ ! -e $OFF ]] || { echo off; return; }
 	while read -r id card; do
 		case $(now "$id") in
-		*magic*) if [[ $(cat "$CARDS/$card/device/power/wakeup" 2>/dev/null) == enabled ]]; then echo on; return; else any=card; fi ;;
+		*magic*) if ready "$card"; then echo on; return; else any=card; fi ;;
 		default) any=$(free && echo waiting || echo password) ;;
 		*) any=other ;;
 		esac

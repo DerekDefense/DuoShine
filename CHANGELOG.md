@@ -2,7 +2,7 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
-## 1.3.1 (in testing)
+## 1.3.1 (27 December 2026)
 
 - **SteamOS:** DuoLight can wake the PC from sleep, over a network cable. SteamOS takes the network card down before it sleeps, unless the connection is set to wait for the signal. DuoShine now sets it. The PC's BIOS has to allow it too, usually as *Wake on LAN*. To turn it off: `duoshine wake off`, or *Wake from DuoLight* in the panel. Needs DuoLight 1.2.2.
 

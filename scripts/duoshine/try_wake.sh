@@ -17,7 +17,7 @@ docker run --rm --privileged --network none -v "$PWD/steamos:/s:ro" duo-wake bas
 	nmcli -g UUID connection show | xargs -rn1 nmcli connection delete uuid >/dev/null
 	nmcli connection add type ethernet ifname wired0 con-name cable ipv4.method manual ipv4.addresses 10.77.0.2/24 ipv6.method disabled >/dev/null; nmcli connection up cable >/dev/null
 	wake() { runuser -u deck -- env HOME=/home/deck DUOSHINE_CARDS=/tmp/cards bash /s/duoshine-wake "$@" </dev/null; }
-	state() { wake state | head -1; }
+	state() { wake state | sed -n 1p; }
 	is() { if [[ $2 == $3 ]]; then echo "ok    $1: $2"; else echo "WRONG $1: $2, not $3"; wrong=1; fi; }
 	told() { grep -cE "device-reapply.*wake-on-lan.*success" /tmp/nm.log; } # it then tells the card, but not a pretended one
 	set_to() { nmcli -g $key connection show cable; }
@@ -29,6 +29,8 @@ docker run --rm --privileged --network none -v "$PWD/steamos:/s:ro" duo-wake bas
 	is "the network goes on meanwhile" "$(wc -l </tmp/seen) $(nmcli -g GENERAL.STATE device show wired0)" "0 100 (connected)"
 	wake keep; is "once is enough" "$(told)" 1
 	echo disabled >$card/wakeup; is "a card that does not take it" "$(state)" card; echo enabled >$card/wakeup
+	mkdir -p /tmp/usb/power /tmp/usb/one; echo enabled >/tmp/usb/power/wakeup; touch /tmp/usb/one/bInterfaceNumber; mv /tmp/cards/wired0/device /tmp/was; ln -s /tmp/usb/one /tmp/cards/wired0/device
+	is "a card on USB" "$(state)" on; rm /tmp/cards/wired0/device; mv /tmp/was /tmp/cards/wired0/device
 	wake off >/dev/null; wake keep; is "off puts back what was there, and stays off" "$(set_to) $(state)" "default off"
 	wake on >/dev/null; is "on again" "$(set_to) $(state)" "magic on"
 	wake back; is "uninstalling puts it back too" "$(set_to) $(ls /home/deck/.config/duoshine)" "default "
