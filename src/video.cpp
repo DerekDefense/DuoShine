@@ -2774,7 +2774,10 @@ namespace video {
 
     session->request_idr_frame();
 
-    auto packets = mail::man->queue<packet_t>(mail::video_packets);
+    // duoshine: a queue of its own. From the one that streams are sent from, a running stream would take this trial's picture,
+    // which belongs to nobody, and DuoShine would end. It can happen when Gaming Mode came up after DuoShine did.
+    auto own_mail = std::make_shared<safe::mail_raw_t>();
+    auto packets = own_mail->queue<packet_t>(mail::video_packets);
     while (!packets->peek()) {
       if (encode(1, *session, packets, nullptr, {})) {
         return -1;

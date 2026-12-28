@@ -141,6 +141,7 @@ namespace vk {
   public:
     ~vk_vram_t() override {
       cleanup_pipeline();
+      av_buffer_unref(&hw_frames_ctx);  // duoshine: only now may the device go
     }
 
     int init(int in_width, int in_height, int in_offset_x = 0, int in_offset_y = 0) {
@@ -165,7 +166,12 @@ namespace vk {
     int set_frame(AVFrame *new_frame, AVBufferRef *hw_frames_ctx_buf) override {
       this->hwframe.reset(new_frame);
       this->frame = new_frame;
-      this->hw_frames_ctx = hw_frames_ctx_buf;
+      // duoshine: a reference of our own keeps the device for as long as cleanup_pipeline() needs it. The codec's context goes
+      // before this does, and until a first picture was converted there is no frame that would hold on to it either.
+      this->hw_frames_ctx = av_buffer_ref(hw_frames_ctx_buf);
+      if (!this->hw_frames_ctx) {
+        return -1;
+      }
 
       auto *frames_ctx = (AVHWFramesContext *) hw_frames_ctx_buf->data;
       auto *dev_ctx = (AVHWDeviceContext *) frames_ctx->device_ref->data;
