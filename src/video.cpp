@@ -2001,7 +2001,7 @@ namespace video {
 
     std::unique_ptr<platf::avcodec_encode_device_t> encode_device_final;
 
-    if (!encode_device->data) {
+    if (!encode_device->data || encode_device->from_memory) {  // duoshine
       auto software_encode_device = std::make_unique<avcodec_software_encode_device_t>();
 
       if (software_encode_device->init(width, height, frame.get(), sw_fmt, hardware)) {
@@ -3011,6 +3011,23 @@ namespace video {
     return !config.chromaSamplingType || last_encoder_probe_supported_yuv444_for_codec[format];
   }
 
+  // duoshine: held by what uses the encoder beside streams and the search for one: a test clip
+  static std::timed_mutex encoder_lent;
+  static std::atomic<bool> encoder_asked_back {false};
+
+  bool with_encoder(const std::function<void(const encoder_t *)> &work) {
+    std::unique_lock lent {encoder_lent, std::try_to_lock};
+    if (!lent || probing) {
+      return false;
+    }
+    work(chosen_encoder);
+    return true;
+  }
+
+  bool encoder_wanted() {
+    return encoder_asked_back;
+  }
+
   int probe_encoders() {
     // duoshine: a launch and the wait for Gaming Mode may both want to look
     static std::mutex one_at_a_time;
@@ -3021,6 +3038,14 @@ namespace video {
       BOOST_LOG(info) << "DuoShine: the encoder has just been at work, so it isn't tried again"sv;
       return 0;
     }
+
+    // duoshine: a test clip that has the encoder gives it up at its next picture. One that hangs in the driver isn't waited for.
+    encoder_asked_back = true;
+    std::unique_lock lent {encoder_lent, std::defer_lock};
+    if (!lent.try_lock_for(5s)) {
+      BOOST_LOG(warning) << "DuoShine: a test clip doesn't give the encoder back"sv;
+    }
+    encoder_asked_back = false;
 
     probing = true;
     auto probing_guard = util::fail_guard([] {

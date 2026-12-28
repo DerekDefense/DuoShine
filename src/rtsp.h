@@ -63,6 +63,9 @@ namespace rtsp_stream {
    */
   int session_count();
 
+  /// duoshine: whether a client has asked to start and its stream isn't through yet.
+  bool launching();
+
   /**
    * @brief Terminates all running streaming sessions.
    */

@@ -670,6 +670,11 @@ namespace rtsp_stream {
     server.clear(true);
   }
 
+  // duoshine
+  bool launching() {
+    return (bool) server.launch_event.view(0s);
+  }
+
   std::shared_ptr<stream::session_t> find_session(const boost::asio::ip::address &address) {
     return server.find(address);
   }

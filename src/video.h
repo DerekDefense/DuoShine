@@ -255,6 +255,14 @@ namespace video {
   /// duoshine: Whether this PC can encode that. Known once it has looked for encoders.
   bool can_encode(const config_t &config);
 
+  /**
+   * @brief duoshine: Runs `work` with the encoder chosen for streams, which is nullptr when none was found. No search for
+   * encoders runs meanwhile. One that wants to start says so in encoder_wanted(), and `work` should end soon then.
+   * @return false, without running it, while there is such a search or other work.
+   */
+  bool with_encoder(const std::function<void(const encoder_t *)> &work);
+  bool encoder_wanted();
+
   struct packet_raw_t {
     virtual ~packet_raw_t() = default;
 

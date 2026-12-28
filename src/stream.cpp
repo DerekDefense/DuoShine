@@ -27,6 +27,7 @@ extern "C" {
 #include "display_device.h"
 #include "duoshine.h"
 #include "duoshine_screen.h"
+#include "duoshine_trial.h"
 #include "globals.h"
 #include "input.h"
 #include "logging.h"
@@ -369,10 +370,10 @@ namespace stream {
 
       std::optional<crypto::cipher::gcm_t> cipher;
       std::uint64_t gcm_iv_counter;
-
       // duoshine: the protection that was last said to be less than wanted, and what was wanted then
       int cut_from = -1;
       int cut_to = -1;
+
       safe::mail_raw_t::event_t<bool> idr_events;
       safe::mail_raw_t::event_t<std::pair<int64_t, int64_t>> invalidate_ref_frames_events;
 
@@ -1493,7 +1494,6 @@ namespace stream {
       // There are 2 bits for FEC block count for a maximum of 4 FEC blocks
       constexpr auto MAX_FEC_BLOCKS = 4;
 
-      // The max number of data shards per block is found by solving this system of equations for D:
       // duoshine: a frame too large for the wanted protection gets what still fits, said once and again when it gets less
       static_assert(MAX_FEC_BLOCKS == duoshine::MOST_BLOCKS);
       const auto wanted = fecPercentage;
@@ -1504,6 +1504,7 @@ namespace stream {
         BOOST_LOG(warning) << "DuoShine: frames of "sv << payload.size() / 1024 << " KB leave no room for "sv << wanted << "% protection, so they get "sv << fecPercentage << '%';
       }
 
+      // The max number of data shards per block is found by solving this system of equations for D:
       // D = 255 - P
       // P = D * F
       // which results in the solution:
@@ -1854,6 +1855,8 @@ namespace stream {
   }
 
   int start_broadcast(broadcast_ctx_t &ctx) {
+    duoshine::trial::make_way();  // duoshine: a network test has the video port
+
     auto address_family = net::af_from_enum_string(config::sunshine.address_family);
     auto protocol = address_family == net::IPV4 ? udp::v4() : udp::v6();
     auto control_port = net::map_port(CONTROL_PORT);
@@ -2180,10 +2183,10 @@ namespace stream {
       session->launch_session_id = launch_session.id;
 
       session->config = config;
+      session->config.monitor.largestFrame = (int) duoshine::largest_frame(config.packetsize);  // duoshine
       session->protection = config::stream.fec_percentage;
       session->live = {config.monitor.width, config.monitor.height, config.monitor.framerate, config.configuredKilobits, config::stream.fec_percentage, config.monitor.videoFormat, config.monitor.dynamicRange != 0, config.monitor.chromaSamplingType == 1, config.monitor.wantsHdr && config.monitor.dynamicRange, launch_session.wireless};
 
-      session->config.monitor.largestFrame = (int) duoshine::largest_frame(config.packetsize);  // duoshine
       session->control.connect_data = launch_session.control_connect_data;
       session->control.feedback_queue = mail->queue<platf::gamepad_feedback_msg_t>(mail::gamepad_feedback);
       session->control.hdr_queue = mail->event<video::hdr_info_t>(mail::hdr);

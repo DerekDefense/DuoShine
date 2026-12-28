@@ -27,6 +27,7 @@
 #include "display_device.h"
 #include "duoshine.h"
 #include "duoshine_screen.h"
+#include "duoshine_trial.h"
 #include "file_handler.h"
 #include "globals.h"
 #include "httpcommon.h"
@@ -1157,6 +1158,7 @@ namespace nvhttp {
 
   void launch(bool &host_audio, resp_https_t response, req_https_t request) {
     print_req<SunshineHTTPS>(request);
+    duoshine::trial::make_way();  // duoshine: a stream always wins
 
     pt::ptree tree;
     bool revert_display_configuration {false};
@@ -1271,6 +1273,7 @@ namespace nvhttp {
 
   void resume(bool &host_audio, resp_https_t response, req_https_t request) {
     print_req<SunshineHTTPS>(request);
+    duoshine::trial::make_way();  // duoshine: a stream always wins
 
     pt::ptree tree;
     auto g = util::fail_guard([&]() {
@@ -1523,6 +1526,14 @@ namespace nvhttp {
       response->write(duoshine::stream_request(request->remote_endpoint().address(), request->content.string()), headers);
       response->close_connection_after_response = true;
     };
+    // duoshine: the network test and the clips. A clip is answered later, from another thread.
+    https_server.resource["^/duoshine/trial$"]["POST"] = [](resp_https_t response, req_https_t request) {
+      duoshine::trial::request(request->local_endpoint().address(), request->remote_endpoint().address(), request->content.string(), [response](const std::string &type, const std::string &body) {
+        SimpleWeb::CaseInsensitiveMultimap headers {{"Content-Type", type}};
+        response->close_connection_after_response = true;
+        response->write(body, headers);
+      });
+    };
     https_server.resource["^/duoshine/background$"]["GET"] = duoshine_background;
     https_server.resource["^/duoshine/stream$"]["GET"] = duoshine_stream;
     https_server.resource["^/duoshine/stream$"]["POST"] = duoshine_stream;
@@ -1568,6 +1579,7 @@ namespace nvhttp {
 
     ssl.join();
     tcp.join();
+    duoshine::trial::end_all();  // duoshine: before what answers its requests goes
   }
 
   void erase_all_clients() {

@@ -413,6 +413,7 @@ namespace platf {
   struct avcodec_encode_device_t: encode_device_t {
     void *data {};
     AVFrame *frame {};
+    bool from_memory = false;  // duoshine: `data` only makes the graphics card's device, and pictures are uploaded from memory
 
     int convert(platf::img_t &img) override {
       return -1;

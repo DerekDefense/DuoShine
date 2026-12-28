@@ -148,7 +148,7 @@ namespace duoshine {
 
   std::string stream_request(const boost::asio::ip::address &address, const std::string &body) {
     using nlohmann::json;
-    json answer {{"version", PROJECT_VERSION}, {"can", {"size", "speed", "bitrate", "protection", "codec", "move", "pace"}}};
+    json answer {{"version", PROJECT_VERSION}, {"can", {"size", "speed", "bitrate", "protection", "codec", "move", "pace", "trial", "clip"}}};
     json refused = json::object();
     if (screen::state() == screen::state_e::ready) {
       answer["can"].push_back("screen");
