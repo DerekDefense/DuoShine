@@ -32,6 +32,7 @@ namespace rtsp_stream {
     std::string address;  // duoshine: where the request came from
     bool own_screen = false;  // duoshine: the client wants a screen made for it
     int peak = 0;  // duoshine: how bright the client's screen gets, in nits
+    bool wireless = false;  // duoshine: the client is connected by radio
     int width;
     int height;
     int fps;

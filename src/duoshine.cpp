@@ -111,9 +111,16 @@ namespace duoshine {
     return near_enough ? renewal_e::keep : renewal_e::when_quiet;
   }
 
+  std::int64_t pace(int kilobits, bool wireless) {
+    // Around 80% of a gigabit, or a quarter more than what the client asked for, if that is more: 800 Mbps can't be sent at 800 Mbps.
+    auto wired = std::max<std::int64_t>(800'000'000, (std::int64_t) kilobits * 1250);
+    // By radio, twice the stream's bitrate is room enough, and 300 Mbps where that is little.
+    return wireless ? std::min(wired, std::max<std::int64_t>(300'000'000, (std::int64_t) kilobits * 2000)) : wired;
+  }
+
   std::string stream_request(const boost::asio::ip::address &address, const std::string &body) {
     using nlohmann::json;
-    json answer {{"version", PROJECT_VERSION}, {"can", {"size", "speed", "bitrate", "protection", "codec", "move"}}};
+    json answer {{"version", PROJECT_VERSION}, {"can", {"size", "speed", "bitrate", "protection", "codec", "move", "pace"}}};
     json refused = json::object();
     if (screen::state() == screen::state_e::ready) {
       answer["can"].push_back("screen");
@@ -154,6 +161,8 @@ namespace duoshine {
         live.fps = number("fps", live.fps, 10, 480);
         live.kilobits = number("kilobits", live.kilobits, 500, 4'000'000);
         live.protection = number("protection", live.protection, 0, 100);
+
+        live.wireless = wish.value("wireless", live.wireless);
 
         auto before = live;
         if (wish.contains("codec")) {

@@ -64,6 +64,7 @@ namespace stream {
       bool deep;  // 10 bits
       bool full_colour;  // 4:4:4
       bool hdr;
+      bool wireless = false;  // the client is connected by radio: see duoshine::pace()
     };
 
     live_t live(session_t &session);

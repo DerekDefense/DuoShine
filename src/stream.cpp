@@ -1539,9 +1539,9 @@ namespace stream {
       }
 
       try {
-        // Use around 80% of 1Gbps          1Gbps            percent    ms     packet      byte
-        // duoshine: or a quarter more than what the client asked for, if that is more: 800 Mbps can't be sent at 800 Mbps.
-        size_t ratecontrol_packets_in_1ms = std::max<size_t>(std::giga::num * 80 / 100, (size_t) session::live(*session).kilobits * 1250) / 1000 / blocksize / 8;
+        // duoshine: how fast, in packets per millisecond, by what the stream is and how the client is connected
+        const auto live = session::live(*session);
+        size_t ratecontrol_packets_in_1ms = std::max<size_t>(1, duoshine::pace(live.kilobits, live.wireless) / 1000 / blocksize / 8);
 
         // Send less than 64K in a single batch.
         // On Windows, batches above 64K seem to bypass SO_SNDBUF regardless of its size,
@@ -1552,6 +1552,8 @@ namespace stream {
         // unusually small packet size.
         // Generic Segmentation Offload on Linux can't do more than 64.
         send_batch_size = std::min<size_t>(64, send_batch_size);
+        // duoshine: and never more than a millisecond's worth at once, or a slow pace would come in bursts all the same
+        send_batch_size = std::min(send_batch_size, ratecontrol_packets_in_1ms);
 
         // Don't ignore the last ratecontrol group of the previous frame
         auto ratecontrol_frame_start = std::max(ratecontrol_next_frame_start, std::chrono::steady_clock::now());
@@ -1656,7 +1658,8 @@ namespace stream {
               // Do pacing within the frame.
               // Also trigger pacing before the first send_batch() of the frame
               // to account for the last send_batch() of the previous frame.
-              if (ratecontrol_group_packets_sent >= ratecontrol_packets_in_1ms ||
+              // duoshine: by radio before every batch, so that what is left of a FEC block doesn't go out with the next
+              if (live.wireless || ratecontrol_group_packets_sent >= ratecontrol_packets_in_1ms ||
                   ratecontrol_frame_packets_sent == 0) {
                 auto due = ratecontrol_frame_start +
                            std::chrono::duration_cast<std::chrono::nanoseconds>(1ms) *
@@ -1665,6 +1668,9 @@ namespace stream {
                 auto now = std::chrono::steady_clock::now();
                 if (now < due) {
                   timer->sleep_for(due - now);
+                } else if (live.wireless && now - due > 500us) {
+                  // duoshine: a thread that was held up doesn't make up for it in one long burst, which by radio is what is lost
+                  ratecontrol_frame_start += now - due - 500us;
                 }
 
                 ratecontrol_group_packets_sent = 0;
@@ -2163,7 +2169,7 @@ namespace stream {
 
       session->config = config;
       session->protection = config::stream.fec_percentage;
-      session->live = {config.monitor.width, config.monitor.height, config.monitor.framerate, config.configuredKilobits, config::stream.fec_percentage, config.monitor.videoFormat, config.monitor.dynamicRange != 0, config.monitor.chromaSamplingType == 1, config.monitor.wantsHdr && config.monitor.dynamicRange};
+      session->live = {config.monitor.width, config.monitor.height, config.monitor.framerate, config.configuredKilobits, config::stream.fec_percentage, config.monitor.videoFormat, config.monitor.dynamicRange != 0, config.monitor.chromaSamplingType == 1, config.monitor.wantsHdr && config.monitor.dynamicRange, launch_session.wireless};
 
       session->control.connect_data = launch_session.control_connect_data;
       session->control.feedback_queue = mail->queue<platf::gamepad_feedback_msg_t>(mail::gamepad_feedback);
@@ -2276,6 +2282,9 @@ namespace stream {
       if (new_codec) {
         session.marks_codec = true;
         BOOST_LOG(info) << "DuoShine: codec "sv << before.format << " becomes "sv << wanted.format << (wanted.deep ? ", 10-bit"sv : ", 8-bit"sv) << (wanted.full_colour ? ", 4:4:4"sv : ", 4:2:0"sv) << (wanted.hdr ? ", HDR"sv : ", SDR"sv);
+      }
+      if (before.wireless != wanted.wireless) {
+        BOOST_LOG(info) << "DuoShine: the device says that it is connected "sv << (wanted.wireless ? "by radio"sv : "by cable"sv);
       }
       BOOST_LOG(info) << "DuoShine: "sv << before.width << 'x' << before.height << '@' << before.fps << ' ' << before.kilobits << " Kbps becomes "sv
                       << wanted.width << 'x' << wanted.height << '@' << wanted.fps << ' ' << wanted.kilobits << " Kbps, "sv << wanted.protection << "% protection"sv;

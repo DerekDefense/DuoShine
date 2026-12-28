@@ -63,3 +63,14 @@ TEST(DuoShineEncoder, IsMadeAtOnceForPyroWave) {
   EXPECT_EQ(renewal(running, wish_of(800'000, 5, pyrowave::VIDEO_FORMAT)), renewal_e::now);
   EXPECT_EQ(renewal(running, running), renewal_e::keep);
 }
+
+TEST(DuoShinePace, IsAsSunshineByCableOrUnsaid) {
+  EXPECT_EQ(duoshine::pace(20'000, false), 800'000'000);
+  EXPECT_EQ(duoshine::pace(800'000, false), 1'000'000'000);
+}
+
+TEST(DuoShinePace, IsSlowerByRadio) {
+  EXPECT_EQ(duoshine::pace(20'000, true), 300'000'000);
+  EXPECT_EQ(duoshine::pace(200'000, true), 400'000'000);
+  EXPECT_EQ(duoshine::pace(600'000, true), 800'000'000);  // never faster than by cable
+}

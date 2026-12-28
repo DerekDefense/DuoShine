@@ -78,6 +78,13 @@ namespace duoshine {
   renewal_e renewal(const video::config_t &running, const video::config_t &wanted);
 
   /**
+   * @brief How fast the packets of a frame are sent, in bits per second.
+   * @param kilobits The stream's bitrate, everything included.
+   * @param wireless The client is connected by radio. A long burst then fills a queue on the way, and the end of a frame is lost.
+   */
+  std::int64_t pace(int kilobits, bool wireless);
+
+  /**
    * @brief Answers GET and POST /duoshine/stream.
    * @param address Where the request came from. Only the stream going there is looked at or changed.
    * @param body JSON with what to change, or empty to only ask.
