@@ -2,6 +2,11 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
+## 1.4.0-beta.4 (28 December 2026)
+
+- **A game goes on when the device changes its network,** as from Wi-Fi to a cable and back. Picture, sound and controller follow it without a stop, and codec and bitrate change with it. Needs DuoLight 1.3.0-beta.6.
+- Fixed: at the start of a game, the picture could go to the place meant for the sound, if the device asked for both at the same moment. Then no picture came.
+
 ## 1.4.0-beta.3 (27 December 2026)
 
 - Every PyroWave frame is checked before it is sent. A damaged one is left out and noted in the log. Until now, such a frame could stop DuoLight's picture for good. DuoLight 1.3.0-beta.3 also refuses it by itself.

@@ -576,12 +576,20 @@ namespace rtsp_stream {
     }
 
     // duoshine
-    std::shared_ptr<stream::session_t> find(const boost::asio::ip::address &address) {
+    template<class T>
+    std::shared_ptr<stream::session_t> find(const T &wanted) {
+      auto fits = [&](stream::session_t &session) {
+        if constexpr (std::is_same_v<T, std::string>) {
+          return stream::session::is(session, wanted);
+        } else {
+          return stream::session::goes_to(session, wanted);
+        }
+      };
       // The newest, as one that was cut off lives on until its time runs out.
       auto lg = _session_slots.lock();
       std::shared_ptr<stream::session_t> newest;
       for (auto &slot : *_session_slots) {
-        if (stream::session::state(*slot) == stream::session::state_e::RUNNING && stream::session::goes_to(*slot, address) && (!newest || stream::session::number(*slot) > stream::session::number(*newest))) {
+        if (stream::session::state(*slot) == stream::session::state_e::RUNNING && fits(*slot) && (!newest || stream::session::number(*slot) > stream::session::number(*newest))) {
           newest = slot;
         }
       }
@@ -664,6 +672,10 @@ namespace rtsp_stream {
 
   std::shared_ptr<stream::session_t> find_session(const boost::asio::ip::address &address) {
     return server.find(address);
+  }
+
+  std::shared_ptr<stream::session_t> find_session(const std::string &ping_payload) {
+    return server.find(ping_payload);
   }
 
   int send(tcp::socket &sock, const std::string_view &sv) {

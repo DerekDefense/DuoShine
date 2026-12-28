@@ -75,5 +75,10 @@ namespace stream {
     /// When it began, as a number that goes up.
     std::uint32_t number(session_t &session);
     bool goes_to(session_t &session, const boost::asio::ip::address &address);
+    /// Whether this is the stream with that ping payload, which only its device knows.
+    bool is(session_t &session, const std::string &ping_payload);
+    /// The device goes on from another address, as after it was plugged into a cable. For a few seconds its pings may come from there,
+    /// and picture and sound follow them. The control stream finds its way by itself, as ENet follows what it can decrypt.
+    void move(session_t &session, const boost::asio::ip::address &address);
   }  // namespace session
 }  // namespace stream

@@ -97,17 +97,30 @@ namespace duoshine {
 
   std::string stream_request(const boost::asio::ip::address &address, const std::string &body) {
     using nlohmann::json;
-    json answer {{"version", PROJECT_VERSION}, {"can", {"size", "speed", "bitrate", "protection", "codec"}}};
+    json answer {{"version", PROJECT_VERSION}, {"can", {"size", "speed", "bitrate", "protection", "codec", "move"}}};
     json refused = json::object();
     if (screen::state() == screen::state_e::ready) {
       answer["can"].push_back("screen");
     }
 
-    auto session = rtsp_stream::find_session(address);
-    if (session && !body.empty()) {
+    auto wish = body.empty() ? json::object() : json::parse(body, nullptr, false);
+    if (!wish.is_object()) {
+      refused["request"] = "Not understood.";
+      wish = json::object();
+    }
+    // A device that has just been plugged in isn't known by its address yet, but by what only the two of them know.
+    auto token = wish.contains("session") && wish["session"].is_string() ? wish["session"].get<std::string>() : ""s;
+    auto session = token.empty() ? nullptr : rtsp_stream::find_session(token);
+    if (session && wish.value("move", json {}) == true) {
+      stream::session::move(*session, address);
+      answer["moving"] = true;
+    }
+    if (!session) {
+      session = rtsp_stream::find_session(address);
+    }
+    if (session && !wish.empty()) {
       auto live = stream::session::live(*session);
       try {
-        auto wish = json::parse(body);
         auto number = [&](const char *name, int now, int low, int high) {
           if (!wish.contains(name)) {
             return now;

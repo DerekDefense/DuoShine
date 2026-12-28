@@ -73,6 +73,11 @@ namespace rtsp_stream {
   std::shared_ptr<stream::session_t> find_session(const boost::asio::ip::address &address);
 
   /**
+   * @brief duoshine: the running stream with this ping payload, wherever it goes.
+   */
+  std::shared_ptr<stream::session_t> find_session(const std::string &ping_payload);
+
+  /**
    * @brief Runs the RTSP server loop.
    */
   void start();

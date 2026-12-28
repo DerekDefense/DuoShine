@@ -422,7 +422,18 @@ namespace stream {
     std::mutex live_mutex;
     session::live_t live;
     std::atomic<bool> lost {false};  // the connection broke, and nobody left
+
+    // duoshine: a device that goes on over another way, as from Wi-Fi to a cable. See session::move().
+    std::mutex way_mutex;  // for the two peers above, which change while they are read, and for what follows
+    boost::asio::ip::address next_way;
+    std::chrono::steady_clock::time_point next_way_until;
   };
+
+  /// duoshine: where a stream goes at this moment.
+  static udp::endpoint goes_now(session_t &session, const udp::endpoint &peer) {
+    std::lock_guard lock {session.way_mutex};
+    return peer;
+  }
 
   /**
    * First part of cipher must be struct of type control_encrypted_t
@@ -1255,6 +1266,39 @@ namespace stream {
     server->flush();
   }
 
+  /**
+   * @brief duoshine: a ping of a stream that runs already. If the device has said that it moves there, picture or sound follow it.
+   * @param ctx Where the streams are.
+   * @param type Picture or sound.
+   * @param from Where the ping came from.
+   * @param payload What tells the streams apart. Only the device and this PC know it.
+   */
+  void follow_ping(broadcast_ctx_t &ctx, socket_e type, const udp::endpoint &from, const std::string_view &payload) {
+    auto lg = ctx.control_server._sessions.lock();
+    for (auto session : *ctx.control_server._sessions) {
+      auto is_video = type == socket_e::video;
+      if ((is_video ? session->video.ping_payload : session->audio.ping_payload) != payload) {
+        continue;
+      }
+
+      std::lock_guard lock {session->way_mutex};
+      auto &peer = is_video ? session->video.peer : session->audio.peer;
+      if (peer == from || std::chrono::steady_clock::now() > session->next_way_until || net::normalize_address(from.address()) != session->next_way) {
+        return;
+      }
+      BOOST_LOG(info) << (is_video ? "The picture"sv : "The sound"sv) << " now goes to "sv << from.address() << ':' << from.port();
+      peer = from;
+
+      // The old one goes first, as it takes its mark off the socket that both share.
+      auto &qos = is_video ? session->video.qos : session->audio.qos;
+      auto &sock = is_video ? ctx.video_sock : ctx.audio_sock;
+      auto address = from.address();
+      qos.reset();
+      qos = platf::enable_socket_qos(sock.native_handle(), address, from.port(), is_video ? platf::qos_data_type_e::video : platf::qos_data_type_e::audio, (is_video ? session->config.videoQosType : session->config.audioQosType) != 0);
+      return;
+    }
+  }
+
   void recvThread(broadcast_ctx_t &ctx) {
     std::map<av_session_id_t, message_queue_t> peer_to_video_session;
     std::map<av_session_id_t, message_queue_t> peer_to_audio_session;
@@ -1267,7 +1311,8 @@ namespace stream {
 
     auto &io = ctx.io_context;
 
-    udp::endpoint peer;
+    // duoshine: one for each socket. With one for both, a picture could go to where the sound had just asked from.
+    udp::endpoint peers[2];
 
     std::array<char, 2048> buf[2];
     std::function<void(const boost::system::error_code, size_t)> recv_func[2];
@@ -1300,6 +1345,7 @@ namespace stream {
 
     auto recv_func_init = [&](udp::socket &sock, int buf_elem, std::map<av_session_id_t, message_queue_t> &peer_to_session) {
       recv_func[buf_elem] = [&, buf_elem](const boost::system::error_code &ec, size_t bytes) {
+        auto &peer = peers[buf_elem];  // duoshine
         auto fg = util::fail_guard([&]() {
           sock.async_receive_from(asio::buffer(buf[buf_elem]), peer, 0, recv_func[buf_elem]);
         });
@@ -1334,6 +1380,8 @@ namespace stream {
           if (it != std::end(peer_to_session)) {
             BOOST_LOG(debug) << "RAISE: "sv << peer.address().to_string() << ':' << peer.port() << " :: " << type_str;
             it->second->raise(peer, std::string {buf[buf_elem].data(), bytes});
+          } else {
+            follow_ping(ctx, buf_elem ? socket_e::audio : socket_e::video, peer, std::string_view {ping->payload, sizeof(ping->payload)});  // duoshine
           }
         }
       };
@@ -1342,8 +1390,8 @@ namespace stream {
     recv_func_init(video_sock, 0, peer_to_video_session);
     recv_func_init(audio_sock, 1, peer_to_audio_session);
 
-    video_sock.async_receive_from(asio::buffer(buf[0]), peer, 0, recv_func[0]);
-    audio_sock.async_receive_from(asio::buffer(buf[1]), peer, 0, recv_func[1]);
+    video_sock.async_receive_from(asio::buffer(buf[0]), peers[0], 0, recv_func[0]);
+    audio_sock.async_receive_from(asio::buffer(buf[1]), peers[1], 0, recv_func[1]);
 
     while (!broadcast_shutdown_event->peek()) {
       io.run();
@@ -1539,7 +1587,8 @@ namespace stream {
           auto shards = fec::encode(current_payload, blocksize, fecPercentage, session->config.minRequiredFecPackets, session->video.cipher ? sizeof(video_packet_enc_prefix_t) : 0);
           frame_fec_latency_logger.second_point_now_and_log();
 
-          auto peer_address = session->video.peer.address();
+          auto peer = goes_now(*session, session->video.peer);  // duoshine
+          auto peer_address = peer.address();
           auto batch_info = platf::batched_send_info_t {
             shards.headers.begin(),
             shards.prefixsize,
@@ -1549,7 +1598,7 @@ namespace stream {
             0,
             (uintptr_t) sock.native_handle(),
             peer_address,
-            session->video.peer.port(),
+            peer.port(),
             session->localAddress,
           };
 
@@ -1638,7 +1687,7 @@ namespace stream {
                     shards.blocksize,
                     (uintptr_t) sock.native_handle(),
                     peer_address,
-                    session->video.peer.port(),
+                    peer.port(),
                     session->localAddress,
                   };
 
@@ -1733,7 +1782,8 @@ namespace stream {
       session->audio.sequenceNumber++;
       session->audio.timestamp += session->config.audio.packetDuration;
 
-      auto peer_address = session->audio.peer.address();
+      auto peer = goes_now(*session, session->audio.peer);  // duoshine
+      auto peer_address = peer.address();
       try {
         auto send_info = platf::send_info_t {
           (const char *) &audio_packet,
@@ -1742,7 +1792,7 @@ namespace stream {
           (size_t) bytes,
           (uintptr_t) sock.native_handle(),
           peer_address,
-          session->audio.peer.port(),
+          peer.port(),
           session->localAddress,
         };
         platf::send(send_info);
@@ -1769,7 +1819,7 @@ namespace stream {
               (size_t) bytes,
               (uintptr_t) sock.native_handle(),
               peer_address,
-              session->audio.peer.port(),
+              peer.port(),
               session->localAddress,
             };
             platf::send(send_info);
@@ -1941,6 +1991,7 @@ namespace stream {
       }
 
       // Update connection details.
+      std::lock_guard lock {session->way_mutex};  // duoshine
       peer = recv_peer;
       return 0;
     }
@@ -2244,7 +2295,18 @@ namespace stream {
     }
 
     bool goes_to(session_t &session, const boost::asio::ip::address &address) {
-      return net::normalize_address(session.video.peer.address()) == net::normalize_address(address);
+      return net::normalize_address(goes_now(session, session.video.peer).address()) == net::normalize_address(address);
+    }
+
+    bool is(session_t &session, const std::string &ping_payload) {
+      return !ping_payload.empty() && session.video.ping_payload == ping_payload;
+    }
+
+    void move(session_t &session, const boost::asio::ip::address &address) {
+      std::lock_guard lock {session.way_mutex};
+      session.next_way = net::normalize_address(address);
+      session.next_way_until = std::chrono::steady_clock::now() + 10s;
+      BOOST_LOG(info) << "DuoShine: the device goes on from "sv << session.next_way;
     }
   }  // namespace session
 }  // namespace stream
