@@ -95,6 +95,22 @@ namespace duoshine {
     return (int) left;
   }
 
+  renewal_e renewal(const video::config_t &running, const video::config_t &wanted) {
+    auto same = wanted;
+    same.bitrate = running.bitrate;
+    if (same != running) {
+      return renewal_e::now;
+    }
+    if (wanted.bitrate == running.bitrate) {
+      return renewal_e::keep;
+    }
+    if (wanted.videoFormat == pyrowave::VIDEO_FORMAT) {
+      return renewal_e::now;
+    }
+    auto near_enough = running.bitrate <= wanted.bitrate && (std::int64_t) running.bitrate * 5 >= (std::int64_t) wanted.bitrate * 4;
+    return near_enough ? renewal_e::keep : renewal_e::when_quiet;
+  }
+
   std::string stream_request(const boost::asio::ip::address &address, const std::string &body) {
     using nlohmann::json;
     json answer {{"version", PROJECT_VERSION}, {"can", {"size", "speed", "bitrate", "protection", "codec", "move"}}};

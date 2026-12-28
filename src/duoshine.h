@@ -8,6 +8,8 @@
 #pragma once
 
 // standard includes
+#include <chrono>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -56,6 +58,24 @@ namespace duoshine {
    * The same sum Sunshine does when a stream starts.
    */
   int picture_kilobits(int configured, int protection, int audio_channels, bool high_quality_audio);
+
+  /// Whether a running encoder can stay when a client wishes for other settings.
+  enum class renewal_e {
+    keep,  ///< it stays: what it makes is near enough
+    when_quiet,  ///< a new one, once no other wish has come for QUIET: a bitrate is often set in many small steps
+    now,  ///< a new one at once
+  };
+
+  /// How long a wish for a bitrate alone has to stand before an encoder is made for it.
+  constexpr std::chrono::milliseconds QUIET {400};
+
+  /**
+   * @brief Decides it. Making an encoder during a stream isn't free of risk with every graphics driver, so one stays while it
+   * makes no more than the bitrate now allowed, and at least 80% of it. PyroWave's are cheap to make.
+   * @param running What the running encoder was made with.
+   * @param wanted What is wished for now.
+   */
+  renewal_e renewal(const video::config_t &running, const video::config_t &wanted);
 
   /**
    * @brief Answers GET and POST /duoshine/stream.

@@ -6,6 +6,7 @@
 #include <array>
 #include <atomic>
 #include <bitset>
+#include <functional>
 #include <list>
 #include <thread>
 
@@ -2065,7 +2066,8 @@ namespace video {
     safe::signal_t &reinit_event,
     const encoder_t &encoder,
     void *channel_data,
-    std::shared_ptr<platf::img_t> &last_img  // duoshine: the picture an encoder made during a stream starts from
+    std::shared_ptr<platf::img_t> &last_img,  // duoshine: the picture an encoder made during a stream starts from
+    const std::function<bool(const config_t &)> &renew  // duoshine: whether a wish asks for another encoder than one made with this
   ) {
     auto bit_depth = encode_device->colorspace.bit_depth;
     auto is_hdr = colorspace_is_hdr(encode_device->colorspace);
@@ -2101,7 +2103,7 @@ namespace video {
     auto packets = mail::man->queue<packet_t>(mail::video_packets);
     auto idr_events = mail->event<bool>(mail::idr);
     auto invalidate_ref_frames_events = mail->event<std::pair<int64_t, int64_t>>(mail::invalidate_ref_frames);
-    auto reconfigure_event = mail->event<config_t>(mail::reconfigure);
+    auto reconfigure_event = mail->event<config_t>(mail::reconfigure);  // duoshine
     duoshine::encoding_started(channel_data, {config, config.videoFormat == pyrowave::VIDEO_FORMAT ? "pyrowave"s : std::string {encoder.name} + " " + std::string {encoder.codec_from_config(config).name}, disp->width, disp->height, bit_depth, is_hdr});
 
     // duoshine: where the display follows the client, a picture can be left from before the change
@@ -2135,9 +2137,10 @@ namespace video {
       //
       // If we have to reinit before we have received any captured frames, we will encode
       // the blank dummy frame just to let Moonlight know that we're alive.
-      if (shutdown_event->peek() || !images->running() || (reinit_event.peek() && frame_nr > 1) || reconfigure_event->peek()) {
+      auto renewing = renew(config);  // duoshine
+      if (shutdown_event->peek() || !images->running() || (reinit_event.peek() && frame_nr > 1) || renewing) {
         // Frames still inside a slow encoder are gone with it. The next one takes their numbers, so nobody counts them as lost.
-        if (reconfigure_event->peek() && session->last_sent > 0) {
+        if ((renewing || reconfigure_event->peek()) && session->last_sent > 0) {
           frame_nr = (int) session->last_sent + 1;
         }
         break;
@@ -2579,6 +2582,28 @@ namespace video {
       }
       return new_display;
     };
+    // duoshine: the newest wish that hasn't been taken yet, and when it came. An encoder isn't made again without need.
+    std::optional<config_t> wish;
+    std::chrono::steady_clock::time_point wished;
+    auto look_for_wish = [&]() {
+      if (reconfigure_event->peek()) {
+        wish = *reconfigure_event->pop();
+        wished = std::chrono::steady_clock::now();
+      }
+    };
+    const std::function<bool(const config_t &)> renew = [&](const config_t &running) {
+      look_for_wish();
+      if (!wish) {
+        return false;
+      }
+      auto verdict = duoshine::renewal(running, *wish);
+      if (verdict == duoshine::renewal_e::keep) {
+        adopt(*wish);  // only the bitrate differs: whatever is made next is made with it
+        wish.reset();
+        return false;
+      }
+      return verdict == duoshine::renewal_e::now || std::chrono::steady_clock::now() - wished >= duoshine::QUIET;
+    };
     std::optional<config_t> worked;  // the settings of the last encoder that did its work
     auto trouble_since = std::chrono::steady_clock::time_point::max();
     // duoshine: a change that this PC can't do is taken back, so the stream goes on as it was. Without that, or when nothing works
@@ -2616,8 +2641,12 @@ namespace video {
       }
 
       // duoshine: take the newest wish. Only the encoder is made again, unless the display has to change with it.
-      if (reconfigure_event->peek()) {
-        if (adopt(*reconfigure_event->pop())) {
+      // One is being made here anyway, so a wish doesn't have to wait.
+      look_for_wish();
+      if (wish) {
+        auto new_display = adopt(*wish);
+        wish.reset();
+        if (new_display) {
           continue;
         }
       }
@@ -2669,7 +2698,8 @@ namespace video {
         ref->reinit_event,
         *ref->encoder_p,
         channel_data,
-        last_img
+        last_img,
+        renew
       );
       if (ref->reinit_event.peek()) {
         last_img.reset();

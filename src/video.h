@@ -48,6 +48,8 @@ namespace video {
     int enableIntraRefresh;  // 0 - disabled, 1 - enabled
 
     bool wantsHdr = false;  // duoshine: the client asked for HDR, not only for more than 8 bits
+
+    bool operator==(const config_t &) const = default;  // duoshine
   };
 
   platf::mem_type_e map_base_dev_type(AVHWDeviceType type);
