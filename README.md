@@ -18,7 +18,7 @@ DuoShine is a modified version of [Sunshine](https://github.com/LizardByte/Sunsh
 What DuoShine adds to Sunshine:
 
 - **Games in the shape of your device.** In Gaming Mode, games are drawn at the exact size of the device's screen, also when it is folded or unfolded during a game.
-- **Settings that change while you play.** Size, frame rate, bitrate, codec, HDR and 4:4:4 change without reconnecting.
+- **Settings that change while you play.** Size, frame rate, bitrate, codec, HDR and 4:4:4 change without reconnecting. The game also goes on when the device is plugged into a network cable or unplugged.
 - **A screen made for your device.** If you allow it, DuoLight changes Gaming Mode to a screen with your device's size, speed, HDR and brightness while you play, and the TV has it again when you leave. The game goes on all the while.
 - **[PyroWave](https://github.com/Themaister/pyrowave),** a codec with very low delay at high bitrates, and 4:4:4 colour on graphics cards whose encoders don't offer it.
 - **A panel in Gaming Mode** for pairing, status and quick settings, with [Decky Loader](https://decky.xyz).

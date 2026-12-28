@@ -27,6 +27,7 @@ Every change to Sunshine's own files is marked `duoshine` in a comment. `git dif
 | --- | --- |
 | Pairing, game list, H.264 and HEVC | Linux container, software encoder |
 | Size, frame rate, bitrate and error correction changed during a stream, without loss | container: 107 to 190 ms with X11, 11 ms on the device's screen, about 500 ms with a standard Gamescope |
+| A device that goes over from one network interface to another during a stream, with and without another codec, one that leads nowhere, and two seconds without any | container, with a network namespace as the device: no frames lost while both ways are there, new pictures on the new one after 60 to 160 ms |
 | The SteamOS package on current Arch Linux with Gamescope 3.17.4: pairing, playing, resizing, restoring | GitHub, on every change |
 | Capture of Gamescope 3.16.20 and 3.17.3 with a 4K output, pixel for pixel | container, software Vulkan driver, for which Gamescope needed a test-only change |
 | HDR10 from the patched Gamescope: format and colours | container, with PyroWave and an SDR program |
