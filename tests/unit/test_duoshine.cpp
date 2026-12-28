@@ -74,3 +74,51 @@ TEST(DuoShinePace, IsSlowerByRadio) {
   EXPECT_EQ(duoshine::pace(200'000, true), 400'000'000);
   EXPECT_EQ(duoshine::pace(600'000, true), 800'000'000);  // never faster than by cable
 }
+
+namespace {
+  constexpr std::size_t PACKET = 1408;
+}  // namespace
+
+TEST(DuoShineProtection, StaysWhereAFrameLeavesRoomForIt) {
+  EXPECT_EQ(duoshine::protection_that_fits(700 * PACKET, PACKET, 20, 0), 20);
+  EXPECT_EQ(duoshine::protection_that_fits(PACKET, PACKET, 20, 2), 20);
+  EXPECT_EQ(duoshine::protection_that_fits(700 * PACKET, PACKET, 0, 0), 0);
+}
+
+TEST(DuoShineProtection, IsAsMuchAsStillFitsForALargeFrame) {
+  EXPECT_EQ(duoshine::protection_that_fits(900 * PACKET, PACKET, 20, 0), 13);  // 225 and 30 packets in each block
+  EXPECT_EQ(duoshine::protection_that_fits(1100 * PACKET, PACKET, 20, 0), 0);
+}
+
+TEST(DuoShineProtection, NeverMakesABlockOfMoreThan255Packets) {
+  for (std::size_t packets = 1; packets <= 1100; packets++) {
+    for (auto bytes : {packets * PACKET - 1, packets * PACKET, packets * PACKET + 3}) {
+      for (int wanted : {1, 5, 13, 20, 50, 100}) {
+        const std::size_t percent = duoshine::protection_that_fits(bytes, PACKET, wanted, 2);
+        ASSERT_LE(percent, (std::size_t) wanted);
+        if (!percent) {
+          continue;
+        }
+        // As videoBroadcastThread() cuts it
+        const auto most_data = 255 * 100 / (100 + percent);
+        const auto blocks = (bytes + most_data * PACKET - 1) / (most_data * PACKET);
+        ASSERT_LE(blocks, (std::size_t) duoshine::MOST_BLOCKS) << bytes << ' ' << wanted;
+        const auto aligned = (bytes / blocks + PACKET - 1) / PACKET * PACKET;
+        for (std::size_t block = 0; block < blocks; block++) {
+          const auto size = block + 1 == blocks ? bytes - block * aligned : aligned;
+          const auto data = (size + PACKET - 1) / PACKET;
+          ASSERT_LE(data + std::max<std::size_t>((data * percent + 99) / 100, 2), 255) << bytes << ' ' << wanted;
+        }
+      }
+    }
+  }
+}
+
+TEST(DuoShineLargestFrame, StaysBelowWhatFourBlocksCarry) {
+  for (int packet_size : {1024, 1392}) {
+    const auto largest = duoshine::largest_frame(packet_size);
+    EXPECT_LT((largest + 8 + 8) / (packet_size - 16) + 1, duoshine::MOST_BLOCKS * 1023);
+  }
+  // 2400 Mbps at 60 frames a second fits
+  EXPECT_GE(duoshine::largest_frame(1392), 2'400'000'000ULL / 8 / 60);
+}

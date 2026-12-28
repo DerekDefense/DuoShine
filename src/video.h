@@ -48,6 +48,7 @@ namespace video {
     int enableIntraRefresh;  // 0 - disabled, 1 - enabled
 
     bool wantsHdr = false;  // duoshine: the client asked for HDR, not only for more than 8 bits
+    int largestFrame = 0;  // duoshine: bytes a frame may have to fit into the client's packets, 0 if unknown
 
     bool operator==(const config_t &) const = default;  // duoshine
   };

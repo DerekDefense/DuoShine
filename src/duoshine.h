@@ -9,6 +9,7 @@
 
 // standard includes
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -83,6 +84,29 @@ namespace duoshine {
    * @param wireless The client is connected by radio. A long burst then fills a queue on the way, and the end of a frame is lost.
    */
   std::int64_t pace(int kilobits, bool wireless);
+
+  /// A frame's packets come in at most this many blocks, each protected by itself.
+  constexpr int MOST_BLOCKS = 4;
+
+  /**
+   * @brief The protection a frame gets: what is wanted, or as much of it as still fits.
+   *
+   * A block has at most 255 packets when it is protected, so a large frame leaves less room for protection.
+   *
+   * @param bytes The frame as it is cut into packets, headers included.
+   * @param packet The size of one packet.
+   * @param wanted Percent.
+   * @param fewest The fewest packets of protection that the client asked for in a block.
+   * @return Percent, at most `wanted`, and 0 when the frame only fits without.
+   */
+  int protection_that_fits(std::size_t bytes, std::size_t packet, int wanted, int fewest);
+
+  /**
+   * @brief The most bytes an encoder that can be told may put into one frame, with packets of this size. A frame has at most
+   * MOST_BLOCKS blocks of 1023 packets, and this stays some way below.
+   * @param packet_size The client's `packetSize`.
+   */
+  std::size_t largest_frame(int packet_size);
 
   /**
    * @brief Answers GET and POST /duoshine/stream.

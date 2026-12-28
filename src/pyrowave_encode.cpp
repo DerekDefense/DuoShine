@@ -147,6 +147,10 @@ namespace pyrowave {
         width = std::max(2, (int) std::lround(source.width * fit) & ~1);
         height = std::max(2, (int) std::lround(source.height * fit) & ~1);
         limit = std::max<size_t>(16384, (size_t) config.bitrate * 1000 / 8 / std::max(config.framerate, 1));
+        // A high bitrate at few frames a second asks for more than the packets of one frame can carry
+        if (config.largestFrame > 0) {
+          limit = std::min(limit, (size_t) config.largestFrame);
+        }
 
         pyrowave_encoder_create_info request {};
         request.device = gpu->device;

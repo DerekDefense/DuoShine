@@ -118,6 +118,34 @@ namespace duoshine {
     return wireless ? std::min(wired, std::max<std::int64_t>(300'000'000, (std::int64_t) kilobits * 2000)) : wired;
   }
 
+  int protection_that_fits(std::size_t bytes, std::size_t packet, int wanted, int fewest) {
+    for (int percent = std::clamp(wanted, 0, 255); percent > 0; percent--) {
+      // As videoBroadcastThread() and fec::encode() cut it
+      const std::size_t most_data = 255 * 100 / (100 + percent);
+      const auto blocks = (bytes + most_data * packet - 1) / (most_data * packet);
+      if (!blocks) {
+        return percent;
+      }
+      if (blocks > MOST_BLOCKS) {
+        continue;
+      }
+      const auto aligned = (bytes / blocks + packet - 1) / packet * packet;
+      const auto largest = std::max(aligned, bytes - (blocks - 1) * aligned);
+      const auto data = (largest + packet - 1) / packet;
+      const auto parity = std::max<std::size_t>((data * percent + 99) / 100, fewest > 0 ? fewest : 0);
+      if (data + parity <= 255) {
+        return percent;
+      }
+    }
+    return 0;
+  }
+
+  std::size_t largest_frame(int packet_size) {
+    // Each packet carries packet_size - 16 bytes of the frame. 950 of 1023 in each block leaves room for headers and an encoder
+    // that overshoots a little.
+    return (std::size_t) MOST_BLOCKS * 950 * std::max(packet_size - 16, 256);
+  }
+
   std::string stream_request(const boost::asio::ip::address &address, const std::string &body) {
     using nlohmann::json;
     json answer {{"version", PROJECT_VERSION}, {"can", {"size", "speed", "bitrate", "protection", "codec", "move", "pace"}}};
