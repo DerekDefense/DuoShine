@@ -71,6 +71,21 @@ PY
 # What can be shown to others: without names and addresses.
 filter() { python3 "$HERE/bin/duoshine-filter" "$CONFIG"; }
 
+busiest() { # the programs with the most work, by their names. For a script, "python3" says nothing: whether it is one of ours
+	local pid share name word
+	LC_ALL=C top -b -d 3 -n 2 -w 160 2>/dev/null | awk '/^top -/ {round++} round == 2 && $1 ~ /^[0-9]+$/ && $9 > 0 && shown++ < 12 {name = $12; for (i = 13; i <= NF; i++) name = name " " $i; print $1, $9, name}' |
+		while read -r pid share name; do
+			if [[ $name == @(python*|bash|sh) ]]; then
+				# Of what it was started with, only the name of a file that is DuoShine's own is ever shown.
+				name="$name, not a script of DuoShine's"
+				while IFS= read -r -d '' word; do
+					[[ $word == */duoshine* && $word -ef $HERE/bin/${word##*/} ]] && { name=${word##*/}; break; }
+				done 2>/dev/null <"/proc/$pid/cmdline"
+			fi
+			printf '%7s%%  %s\n' "$share" "$name"
+		done
+}
+
 case ${1:-help} in
 run) # what the service starts
 	link_libraries
@@ -134,7 +149,7 @@ report) # for whoever has to find out what went wrong. The panel has a button fo
 		printf "%s\n" "What keeps the PC busy" "======================" "$(nproc) threads. Load over 1, 5 and 15 minutes: $(cut -d ' ' -f 1-3 /proc/loadavg)"
 		for busy in /sys/class/drm/card?/device/gpu_busy_percent; do [[ ! -r $busy ]] || say "Graphics card, five times in a second: $(for _ in {1..5}; do cat "$busy"; sleep 0.2; done | xargs)%"; done
 		say "The busiest programs over three seconds. 100% is one thread:"
-		LC_ALL=C top -b -d 3 -n 2 -w 160 2>/dev/null | awk '/^top -/ {round++} round == 2 && $1 ~ /^[0-9]+$/ && $9 > 0 && shown++ < 12 {name = $12; for (i = 13; i <= NF; i++) name = name " " $i; printf "%7s%%  %s\n", $9, name}' | filter
+		busiest | filter
 		say ""
 		bash "$0" check
 		printf "%s\n" "" "The screen for your device" "==========================" "$(bash "$HERE/bin/duoshine-screen")"

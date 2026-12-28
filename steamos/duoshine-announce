@@ -125,6 +125,26 @@ def inside(address, network):
     number = lambda a: struct.unpack("!I", socket.inet_aton(a))[0]
     return number(address) & number(network[1]) == number(network[0]) & number(network[1])
 
+class Pace:
+    """How long to wait before reading on, so that nothing on the network and no broken socket can keep a processor thread busy."""
+    PACKETS, PAUSE, LONGEST = 200, 0.1, 1.0  # packets within a second that are read without a pause, and the pauses in seconds
+
+    def __init__(self): self.since, self.count, self.wait = 0, 0, 0
+
+    def failed(self):
+        """Reading didn't work: the pause grows while it keeps failing."""
+        self.wait = min(self.LONGEST, self.wait * 2 or 0.01)
+        return self.wait
+
+    def heard(self, now):
+        """A packet was read. After very many of them within a second, a short pause."""
+        self.wait = 0
+        if now - self.since >= 1: self.since, self.count = now, 0
+        self.count += 1
+        if self.count <= self.PACKETS: return 0
+        self.count = 0
+        return self.PAUSE
+
 def serve(announcer):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     # Others on this PC listen at the same place, Steam for one.
@@ -144,7 +164,7 @@ def serve(announcer):
             s.sendto(data, to)
         except OSError: pass  # that network has just gone
 
-    joined, said, repeat = {}, {}, []
+    joined, said, repeat, pace = {}, {}, [], Pace()
     def look():
         now = networks()
         for index in set(joined) | set(now):
@@ -176,7 +196,8 @@ def serve(announcer):
         wait = min([checked + 10] + [r[0] for r in repeat]) - now
         if not select.select([s], [], [], max(0.01, wait))[0]: continue
         try: data, extra, _, sender = s.recvmsg(9000, 64)
-        except OSError: continue
+        except OSError: time.sleep(pace.failed()); continue
+        time.sleep(pace.heard(time.monotonic()))  # nothing at all, unless there is a flood
         index = next((struct.unpack_from("i", d)[0] for level, kind, d in extra if level == socket.IPPROTO_IP and kind == IP_PKTINFO), 0)
         # Only for devices in the same network, so that nobody further away can have answers sent anywhere.
         if index not in joined or not inside(sender[0], joined[index]): continue

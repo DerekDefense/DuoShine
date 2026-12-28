@@ -2,6 +2,15 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
+## 1.4.0-beta.5 (28 December 2026)
+
+- **Fewer new encoders during a game.** A change of the loss protection or a small change of the bitrate now keeps the running one, and quick steps of the bitrate make one new encoder at the end, not one each. With some graphics drivers, making one during a game is where things can go wrong.
+- **Gentler on Wi-Fi.** DuoShine sends each frame more slowly to a device that says it is on Wi-Fi, so that the end of a frame isn't lost in a full queue on the way. It needs a DuoLight that says so.
+- Fixed: DuoShine could end by itself when a game was started just as Gaming Mode came up after DuoShine had.
+- Fixed: the Vulkan encoder could end DuoShine when it was stopped before it had taken its first picture.
+- **SteamOS:** what announces the PC on the network can no longer keep the processor busy, whatever arrives there or fails.
+- **SteamOS:** a report names DuoShine's own scripts among the busiest programs, where it only said *python3*.
+
 ## 1.4.0-beta.4 (28 December 2026)
 
 - **A game goes on when the device changes its network,** as from Wi-Fi to a cable and back. Picture, sound and controller follow it without a stop, and codec and bitrate change with it. Needs DuoLight 1.3.0-beta.6.
