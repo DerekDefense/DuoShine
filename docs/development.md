@@ -13,6 +13,8 @@ Every change to Sunshine's own files is marked `duoshine` in a comment. `git dif
 | `src/pyrowave_encode.*`, `third-party/pyrowave` | PyroWave, video format 100. A frame is 8 bytes (width, height, HDR, 0; 16 bits each, little-endian) followed by one PyroWave packet |
 | `src/platform/linux/gamescopegrab.cpp` | capture of Gaming Mode. Gamescope offers its output, not larger than requested, so DuoShine requests the size at which the game has exactly the right size, and crops the rest |
 | `src/duoshine_screen.*` | the screen made for the device: taken before a game starts or is joined, and given back when the last client left. `<DuoScreen>` in `/serverinfo` says whether it can be had (`ready`), needs a restart of Gaming Mode (`restart`) or isn't allowed (`off`). `/launch` and `/resume` take `duoScreen=own` or `tv` and `duoPeak=`, the brightness of the client's screen in nits. `POST /duoshine/stream` takes both as `screen` and `peak` |
+| `src/duoshine_trial.*` | `POST /duoshine/trial` for paired devices (`trial` and `clip` in `can`). `open` gives a UDP port and a token, the client's `hello` datagrams with that token, from the address that asked, say where test data goes, `step` sends bursts at one bitrate, paced as `videoBroadcastThread` paces a frame (a copy of its pacing), and an end packet says what was sent. No encryption and no error correction: `protection` only adds packets. It ends after a second without a hello, after three minutes, or when a stream starts |
+| `src/duoshine_clip.*` | `action` `clip` of the same request: up to 64 frames from a picture drawn in memory, encoded with the encoder used for streams, or PyroWave. It runs beside the server's thread, for 20 seconds at most, and gives way to a stream and to the probing of encoders (`video::with_encoder()`) |
 | `steamos/` | the package: installer, `duoshine` command, patch for Gamescope and what starts it |
 | `src/duoshine_signature.*` | whether a release is signed by its maker, in the format of `ssh-keygen -Y sign` |
 | `src/duoshine_update.*` | new versions: the daily look, the choices, and installing after a yes. `GET` and `POST /api/duoshine/update` for the settings page, the panel and the `duoshine` command |
@@ -42,6 +44,7 @@ Every change to Sunshine's own files is marked `duoshine` in a comment. `git dif
 | Updating from 1.0.0, installing, pairing, uninstalling | GitHub, on every change |
 | Finding a new version, updating to it after a yes, putting the old one back if the new one doesn't start | GitHub, on every change, with a pretend release that is signed for the test |
 | Network traffic | GitHub, on every change |
+| The network test up to 2,400 Mbps and its limits, test clips with H.264, HEVC and PyroWave, and a stream that starts during either | container, on the loopback, software encoders. Not yet over a real network or with a graphics card's encoder |
 | Sunshine's own tests | GitHub, on every change. Those that need a mouse or a graphics card are skipped |
 | Windows: installing with and without Sunshine, updating from 1.0.1, updating itself, name and icon, keeping settings, uninstalling, returning to Sunshine | GitHub's Windows Server 2025, silent installation |
 
@@ -109,6 +112,7 @@ The six security fixes of September 2026 differ from Sunshine's commits only in 
 
 - **Gaming Mode is asked, not replaced,** unless the player allows more. Games get the client's size through the same message Steam uses for its own resolution setting. That needs no special rights, and the TV keeps showing the game. The price is SDR.
 - **A screen for the device is optional,** because it takes a patched Gamescope, on the TV too. Only Gamescope itself can change its screen while a game runs.
+- **A frame too large for its loss protection gets less of it.** A frame is split into at most 4 blocks of 255 packets. Above about 1,200 Mbps at 120 frames a second, a frame with 20% protection no longer fits, so it gets the largest percentage that does, down to none (`duoshine::protection_that_fits()`), and PyroWave's frames are kept small enough to fit at all (`duoshine::largest_frame()`).
 - **It can't lock anyone out.** Every start of the patched Gamescope is on trial for a minute, and every change of the screen for ten seconds. If it ends in that time, the next start is SteamOS's own. Until it was ended in an orderly way once, switching the PC off by force counts as a failure too, because the TV may have stayed dark.
 - **The brightness comes from the client.** Its screen is the one that shows the picture, so games find that figure in the made-up screen's EDID, and the client gets it back with the stream. With the TV's picture it is the TV's.
 - **Libraries that SteamOS lacks** are in `spare/`, and are linked at every start only if they are missing. Using them in place of the system's kept the graphics driver from loading.

@@ -113,6 +113,15 @@ powershell -ExecutionPolicy Bypass -File .\duoshine-screen.ps1
 
 `-Undo` restores the previous settings.
 
+## Testing the network and the device
+
+A DuoLight that has these tests can ask DuoShine for two things, while no game is being streamed:
+
+- **A test of the network:** DuoShine sends test data to the device at one bitrate after another, up to 2,400 Mbps, spaced as a stream is. The device counts what arrives. Above what the cable or Wi-Fi carries, data is lost, which is what the test is there to show. Anything else on the same network may slow down for the seconds it lasts.
+- **Test clips:** DuoShine encodes a few frames of a made-up picture with the codec, size, frame rate and bitrate the device asks for, and the device times how long it takes to decode them.
+
+Both are for paired devices only, and end as soon as a game is started.
+
 ## Switching from Sunshine
 
 Only one of the two can run at a time.

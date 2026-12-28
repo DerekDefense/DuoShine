@@ -2,6 +2,12 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
+## 1.4.0-beta.6 (29 December 2026)
+
+- **A test of the network.** A paired device can have DuoShine send it test data at one bitrate after another, spaced as a stream is, and see what arrives, what is lost and when. Where the PC can tell, it says how fast its network card is. It needs a DuoLight that has the test.
+- **Test clips.** A paired device can ask for a few frames made with the codec, size, frame rate and bitrate of its choice, to see how fast it decodes them. The PC's own encoder makes them from a made-up picture, without a game and without touching its screen.
+- **Above 1,200 Mbps,** up to 2,400, for a 2.5 gigabit cable. A very large frame now keeps as much loss protection as still fits, instead of none at all, and a PyroWave frame is never larger than one frame's packets can carry.
+
 ## 1.4.0-beta.5 (28 December 2026)
 
 - **Fewer new encoders during a game.** A change of the loss protection or a small change of the bitrate now keeps the running one, and quick steps of the bitrate make one new encoder at the end, not one each. With some graphics drivers, making one during a game is where things can go wrong.
