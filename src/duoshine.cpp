@@ -4,6 +4,7 @@
  */
 // standard includes
 #include <algorithm>
+#include <limits>
 #include <map>
 #include <mutex>
 
@@ -107,6 +108,54 @@ namespace duoshine {
     return wireless ? std::min(wired, std::max<std::int64_t>(300'000'000, (std::int64_t) kilobits * 2000)) : wired;
   }
 
+  std::optional<probe_t> dispersion_t::schedule(int requested, int kilobits, bool wireless, int fps, clock::time_point now) {
+    if (!wireless || requested != kilobits || !last || now - seen > 250ms || now < next) {
+      return std::nullopt;
+    }
+    // Leave around 50 ms for the reply. Do not straddle a frame counter wrap or exceed
+    // the normal sender's upper bound at the highest supported bitrate.
+    const auto lead = std::max(4, fps / 20);
+    const auto normal = pace(kilobits, true);
+    if (*last > std::numeric_limits<std::uint32_t>::max() - lead - 6 || normal > 4'000'000'000LL) {
+      return std::nullopt;
+    }
+    first = *last + lead;
+    next = now + 2s;
+    return probe_t {*first, int(normal / 1'000'000), int(normal * 5 / 4 / 1'000'000), kilobits};
+  }
+
+  bool dispersion_t::frame(std::uint32_t number, clock::time_point now) {
+    if (last && number <= *last) {
+      first.reset();
+    }
+    last = number;
+    seen = now;
+    if (!first) {
+      return false;
+    }
+    const auto start = *first;
+    // Do not carry a trial through a stall, or substitute other frames for missing ones.
+    if (now >= next - 1s || number > start + 6) {
+      first.reset();
+      return false;
+    }
+    if (number == start + 6) {
+      first.reset();
+    }
+    return number == start || number == start + 3 || number == start + 6;
+  }
+
+  void dispersion_t::cancel() {
+    first.reset();
+    last.reset();
+  }
+
+  std::chrono::nanoseconds batch_delay(std::size_t sent, std::size_t per_ms, std::size_t batch, bool tighter) {
+    constexpr auto unit = std::chrono::duration_cast<std::chrono::nanoseconds>(1ms);
+    const auto ordinary = unit * sent / per_ms;
+    return tighter ? ordinary - std::min(ordinary / 5, unit * batch / per_ms) : ordinary;
+  }
+
   int protection_that_fits(std::size_t bytes, std::size_t packet, int wanted, int fewest) {
     for (int percent = std::clamp(wanted, 0, 255); percent > 0; percent--) {
       // As videoBroadcastThread() and fec::encode() cut it
@@ -137,7 +186,7 @@ namespace duoshine {
 
   std::string stream_request(const boost::asio::ip::address &address, const std::string &body) {
     using nlohmann::json;
-    json answer {{"version", PROJECT_VERSION}, {"can", {"size", "speed", "bitrate", "protection", "codec", "move", "pace", "trial", "clip"}}};
+    json answer {{"version", PROJECT_VERSION}, {"can", {"size", "speed", "bitrate", "protection", "codec", "move", "pace", "dispersion", "trial", "clip"}}};
     json refused = json::object();
     if (screen::state() == screen::state_e::ready) {
       answer["can"].push_back("screen");
@@ -151,14 +200,31 @@ namespace duoshine {
     // A device that has just been plugged in isn't known by its address yet, but by what only the two of them know.
     auto token = wish.contains("session") && wish["session"].is_string() ? wish["session"].get<std::string>() : ""s;
     auto session = token.empty() ? nullptr : rtsp_stream::find_session(token);
-    if (session && wish.value("move", json {}) == true) {
+    // A probe is a status request for one particular stream. Never fall back to another
+    // session at the same address, or let a mixed request move the stream or touch its encoder.
+    const bool probing = wish.contains("probeKbps");
+    if (probing) {
+      const auto &rate = wish.at("probeKbps");
+      if (wish.size() == 2 && session && stream::session::goes_to(*session, address) &&
+          rate.is_number_integer() && rate >= 500 && rate <= 4'000'000) {
+        if (auto sample = stream::session::probe(*session, rate.get<int>())) {
+          answer["probe"] = {
+            {"first", sample->first},
+            {"normalMbps", sample->normal_mbps},
+            {"fasterMbps", sample->faster_mbps},
+            {"kilobits", sample->kilobits},
+          };
+        }
+      }
+    }
+    if (!probing && session && wish.value("move", json {}) == true) {
       stream::session::move(*session, address);
       answer["moving"] = true;
     }
-    if (!session) {
+    if (!probing && !session) {
       session = rtsp_stream::find_session(address);
     }
-    if (session && !wish.empty()) {
+    if (!probing && session && !wish.empty()) {
       auto live = stream::session::live(*session);
       try {
         auto number = [&](const char *name, int now, int low, int high) {

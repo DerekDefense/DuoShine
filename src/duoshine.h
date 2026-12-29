@@ -103,6 +103,36 @@ namespace duoshine {
    */
   std::int64_t pace(int kilobits, bool wireless);
 
+  /// The three video frames at first, first + 3 and first + 6 will use a shorter interval
+  /// between packet batches. Both rates are upper bounds in whole Mbps.
+  struct probe_t {
+    std::uint32_t first;
+    int normal_mbps;
+    int faster_mbps;
+    int kilobits;
+  };
+
+  /// One stream, under its live settings lock. Only the paired client can ask for a sample.
+  class dispersion_t {
+  public:
+    using clock = std::chrono::steady_clock;
+
+    std::optional<probe_t> schedule(int requested, int kilobits, bool wireless, int fps, clock::time_point now);
+    /// Called once before sending each frame. True only on the three selected frames.
+    bool frame(std::uint32_t number, clock::time_point now);
+    /// Forget a sample when changing settings or routes, without lifting the rate limit.
+    void cancel();
+
+  private:
+    std::optional<std::uint32_t> last;
+    clock::time_point seen {};
+    clock::time_point next {};
+    std::optional<std::uint32_t> first;
+  };
+
+  /// A sample can get at most one normal batch ahead, even for a large keyframe.
+  std::chrono::nanoseconds batch_delay(std::size_t sent, std::size_t per_ms, std::size_t batch, bool tighter);
+
   /// A frame's packets come in at most this many blocks, each protected by itself.
   constexpr int MOST_BLOCKS = 4;
 

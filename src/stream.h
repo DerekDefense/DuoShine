@@ -13,6 +13,7 @@
 // local includes
 #include "audio.h"
 #include "crypto.h"
+#include "duoshine.h"  // duoshine: the packet spacing trial
 #include "video.h"
 
 namespace stream {
@@ -68,6 +69,7 @@ namespace stream {
     };
 
     live_t live(session_t &session);
+    std::optional<duoshine::probe_t> probe(session_t &session, int kilobits);
     void change(session_t &session, const live_t &wanted);
     /// What the encoder would be asked for.
     video::config_t wanted_config(session_t &session, const live_t &wanted);

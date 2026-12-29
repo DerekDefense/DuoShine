@@ -425,6 +425,7 @@ namespace stream {
     std::atomic<bool> marks_codec {false};  // only a client that has changed the codec is told it with each frame
     std::mutex live_mutex;
     session::live_t live;
+    duoshine::dispersion_t dispersion;
     std::atomic<bool> lost {false};  // the connection broke, and nobody left
 
     // duoshine: a device that goes on over another way, as from Wi-Fi to a cable. See session::move().
@@ -1553,7 +1554,10 @@ namespace stream {
 
       try {
         // duoshine: how fast, in packets per millisecond, by what the stream is and how the client is connected
-        const auto live = session::live(*session);
+        const auto [live, tighter] = [&] {
+          std::lock_guard lock {session->live_mutex};
+          return std::pair {session->live, session->dispersion.frame((std::uint32_t) packet->frame_index(), std::chrono::steady_clock::now())};
+        }();
         size_t ratecontrol_packets_in_1ms = std::max<size_t>(1, duoshine::pace(live.kilobits, live.wireless) / 1000 / blocksize / 8);
 
         // Send less than 64K in a single batch.
@@ -1674,9 +1678,9 @@ namespace stream {
               // duoshine: by radio before every batch, so that what is left of a FEC block doesn't go out with the next
               if (live.wireless || ratecontrol_group_packets_sent >= ratecontrol_packets_in_1ms ||
                   ratecontrol_frame_packets_sent == 0) {
+                // duoshine: a trial changes only this frame's spacing, never its batch size or the next frame's start.
                 auto due = ratecontrol_frame_start +
-                           std::chrono::duration_cast<std::chrono::nanoseconds>(1ms) *
-                             ratecontrol_frame_packets_sent / ratecontrol_packets_in_1ms;
+                           duoshine::batch_delay(ratecontrol_frame_packets_sent, ratecontrol_packets_in_1ms, send_batch_size, tighter);
 
                 auto now = std::chrono::steady_clock::now();
                 if (now < due) {
@@ -2255,6 +2259,12 @@ namespace stream {
       return session.live;
     }
 
+    std::optional<duoshine::probe_t> probe(session_t &session, int kilobits) {
+      std::lock_guard lock {session.live_mutex};
+      const auto &live = session.live;
+      return session.dispersion.schedule(kilobits, live.kilobits, live.wireless, live.fps, std::chrono::steady_clock::now());
+    }
+
     std::uint32_t number(session_t &session) {
       return session.launch_session_id;
     }
@@ -2282,6 +2292,7 @@ namespace stream {
     void change(session_t &session, const live_t &wanted) {
       std::lock_guard lock {session.live_mutex};
       auto before = session.live;
+      session.dispersion.cancel();
       session.live = wanted;
       session.protection = wanted.protection;
 
@@ -2320,7 +2331,8 @@ namespace stream {
     }
 
     void move(session_t &session, const boost::asio::ip::address &address) {
-      std::lock_guard lock {session.way_mutex};
+      std::scoped_lock lock {session.way_mutex, session.live_mutex};
+      session.dispersion.cancel();
       session.next_way = net::normalize_address(address);
       session.next_way_until = std::chrono::steady_clock::now() + 10s;
       BOOST_LOG(info) << "DuoShine: the device goes on from "sv << session.next_way;

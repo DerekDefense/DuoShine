@@ -25,6 +25,10 @@ Every change to Sunshine's own files is marked `duoshine` in a comment. `git dif
 
 After a missed reply, a paired client can read `GET /duoshine/stream` again. `stream.kilobits` gives the accepted total bitrate in Kbps, even while the encoder catches up. The optional `stream.paceMbps` gives the sender's packet pacing limit within a frame in whole Mbps. The network may deliver packets more slowly.
 
+When `can` includes `dispersion`, a paired device on Wi-Fi can replace a status poll with `POST /duoshine/stream` containing just `session` and `probeKbps`. The latter must match the current total target in Kbps. If scheduled, the reply includes a top-level `probe` with `first`, `normalMbps`, `fasterMbps` and `kilobits`. A missing probe means there is no measurement to use. The request cannot change settings or move a session.
+
+For video frame numbers `first`, `first + 3` and `first + 6`, the sender shortens the gaps between packet batches by up to one fifth. It can get at most one batch ahead. Packet counts, protection, batch sizes and the normal start time of the following frame stay unchanged. A trial expires after one second and a session must wait two seconds between requests. A change of settings or network cancels the trial. A faster arrival is evidence for trying a small increase. The measurement alone gives no guarantee of sustained throughput. The native tests are in `DuoShinePace`.
+
 On a live codec change, `stream.codec` describes the most recent encoder to queue a keyframe. The device still has to receive and decode it. The replacement requests its own keyframe, asks again after 250 ms without one and retries the encoder if no keyframe comes out within a second. A runtime failure keeps the requested settings for the next attempt. A newer choice takes precedence. After repeated failures the stream ends so the client can reconnect. When `refused.codec` says the format is unsupported, none of that request's picture settings are applied.
 
 ## Test coverage

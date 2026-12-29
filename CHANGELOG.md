@@ -2,6 +2,10 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
+## 1.4.0-beta.11 (29 December 2026)
+
+- **Dynamic Bitrate** can check for spare Wi-Fi capacity with DuoLight 1.3.0-beta.13. DuoShine sends the packets of three existing frames a little closer together. These checks keep the current video quality and add no video packets.
+
 ## 1.4.0-beta.10 (29 December 2026)
 
 - When changing codecs, DuoShine requests a fresh starting frame and retries the chosen encoder if it stalls. It reports the new codec once that frame is ready to send. An unsupported choice leaves the running stream alone.

@@ -127,6 +127,76 @@ TEST(DuoShinePace, IsSlowerByRadio) {
   EXPECT_EQ(duoshine::pace(600'000, true), 800'000'000);  // never faster than by cable
 }
 
+TEST(DuoShinePace, OnlyThreeNamedFramesCanRunFaster) {
+  using namespace std::chrono_literals;
+  duoshine::dispersion_t test;
+  const auto now = duoshine::dispersion_t::clock::time_point {} + 10s;
+  ASSERT_FALSE(test.frame(100, now));
+  const auto sample = test.schedule(100'000, 100'000, true, 120, now);
+  ASSERT_TRUE(sample);
+  EXPECT_EQ(sample->first, 106U);
+  EXPECT_EQ(sample->normal_mbps, 300);
+  EXPECT_EQ(sample->faster_mbps, 375);
+  EXPECT_EQ(sample->kilobits, 100'000);
+  for (std::uint32_t frame = 101; frame <= 130; ++frame) {
+    EXPECT_EQ(test.frame(frame, now + (frame - 100) * 8ms), frame == 106 || frame == 109 || frame == 112);
+  }
+}
+
+TEST(DuoShinePace, RequiresFreshFramesAndAnExactWirelessTarget) {
+  using namespace std::chrono_literals;
+  duoshine::dispersion_t test;
+  const auto now = duoshine::dispersion_t::clock::time_point {} + 10s;
+  EXPECT_FALSE(test.schedule(200'000, 200'000, true, 60, now));
+  EXPECT_FALSE(test.frame(1, now));
+  EXPECT_FALSE(test.schedule(200'000, 200'000, false, 60, now));
+  EXPECT_FALSE(test.schedule(200'000, 180'000, true, 60, now));
+  EXPECT_FALSE(test.schedule(4'000'000, 4'000'000, true, 60, now));
+  EXPECT_FALSE(test.schedule(200'000, 200'000, true, 60, now + 251ms));
+  EXPECT_FALSE(test.frame(0xfffffff8U, now + 300ms));
+  EXPECT_FALSE(test.schedule(200'000, 200'000, true, 60, now + 300ms));
+}
+
+TEST(DuoShinePace, NoCatchUpOrEarlyRetryAfterAChangeOrStall) {
+  using namespace std::chrono_literals;
+  duoshine::dispersion_t test;
+  const auto now = duoshine::dispersion_t::clock::time_point {} + 10s;
+  EXPECT_FALSE(test.frame(20, now));
+  const auto sample = test.schedule(200'000, 200'000, true, 60, now);
+  ASSERT_TRUE(sample);
+  EXPECT_EQ(sample->first, 24U);
+  EXPECT_EQ(sample->normal_mbps, 400);
+  EXPECT_EQ(sample->faster_mbps, 500);
+  EXPECT_FALSE(test.frame(25, now + 80ms));  // 24 never came
+  EXPECT_TRUE(test.frame(27, now + 120ms));
+  test.cancel();
+  EXPECT_FALSE(test.frame(30, now + 165ms));
+  EXPECT_FALSE(test.frame(142, now + 1999ms));
+  EXPECT_FALSE(test.schedule(150'000, 150'000, true, 60, now + 1999ms));
+  ASSERT_TRUE(test.schedule(150'000, 150'000, true, 60, now + 2s));
+  EXPECT_FALSE(test.frame(146, now + 3s));
+}
+
+TEST(DuoShinePace, NeverGetsMoreThanOneBatchAhead) {
+  using namespace std::chrono_literals;
+  using duoshine::batch_delay;
+  EXPECT_EQ(batch_delay(0, 25, 25, true), 0ns);
+  EXPECT_EQ(batch_delay(25, 25, 25, false), 1ms);
+  EXPECT_EQ(batch_delay(25, 25, 25, true), 800us);
+  EXPECT_EQ(batch_delay(50, 25, 25, true), 1600us);
+  // A faster link can have several batches per millisecond.
+  auto previous = 0ns;
+  for (std::size_t sent = 46; sent < 4000; sent += 46) {
+    const auto regular = batch_delay(sent, 91, 46, false);
+    const auto sample = batch_delay(sent, 91, 46, true);
+    EXPECT_EQ(regular, 1'000'000ns * sent / 91);
+    EXPECT_LT(previous, sample);
+    EXPECT_LT(sample, regular);
+    EXPECT_LE(regular - sample, batch_delay(46, 91, 46, false));
+    previous = sample;
+  }
+}
+
 namespace {
   constexpr std::size_t PACKET = 1408;
 }  // namespace

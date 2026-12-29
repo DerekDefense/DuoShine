@@ -126,6 +126,8 @@ Both are for paired devices only, and end as soon as a game is started.
 
 On Wi-Fi, a version of DuoLight with *Dynamic bitrate* can lower the bitrate while you play and raise it again when the connection improves. There is nothing to turn on in DuoShine. With PyroWave, the picture can lose some fine detail at a lower bitrate, but changing the bitrate keeps the same encoder running. Changing codecs still starts a new encoder.
 
+With DuoLight 1.3.0-beta.13 or later, your device can ask DuoShine to send the packets of three existing frames a little closer together. DuoLight compares how quickly these frames arrive with the frames around them. This gives it a way to check whether Wi-Fi has improved while keeping the same picture quality. It uses no extra video packets. The check is skipped on cable.
+
 ### Changing codecs
 
 DuoShine asks the new encoder for a complete starting frame. If that fails, it tries the selected encoder again. DuoLight 1.3.0-beta.12 can also ask for a fresh frame and reconnect with the chosen codec if necessary. A format that the PC knows it cannot make is refused before changing the running stream.
