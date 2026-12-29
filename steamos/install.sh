@@ -5,8 +5,8 @@
 # It installs exactly one version, the one named here, and only if the package is, to the last bit, the one that was released:
 # its checksum is written down here, in the source, and not beside the download. Both lines are filled in when a version is
 # published (.github/workflows/release.yml). Get this file from the version's own page or from the README, not from `main`.
-VERSION=1.1.0
-SHA256=886c511d4adac1d2b2a0b540e8b28b5a96862d6b9791dc146c173291f9fe77eb
+VERSION=1.4.0-beta.8
+SHA256=dd5d615c0e88994e73de6b93b27a1da561d904098590e75b5e453f65685d0690
 set -euo pipefail
 : "${HOME:?}"
 main() {
