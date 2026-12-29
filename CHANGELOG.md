@@ -2,6 +2,10 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
+## 1.4.0-beta.9 (29 December 2026)
+
+- DuoShine now tells DuoLight how quickly it sends the packets of each frame. This helps Dynamic Bitrate distinguish the PC's own pacing from a slower Wi-Fi connection.
+
 ## 1.4.0-beta.8 (29 December 2026)
 
 - **Dynamic bitrate (alpha).** On Wi-Fi, DuoLight can ask for a lower bitrate when packets are lost and raise it again as the connection improves. PyroWave now takes a new limit between frames and keeps the same encoder, even through several quick changes.

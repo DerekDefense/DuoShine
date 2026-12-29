@@ -246,6 +246,7 @@ namespace duoshine {
       if (auto it = encodings.find(session.get()); it != encodings.end()) {
         auto stream = describe(it->second);
         stream["kilobits"] = live.kilobits;
+        stream["paceMbps"] = pace(live.kilobits, live.wireless) / 1'000'000;
         stream["protection"] = live.protection;
         stream["screen"] = screen::in_use() ? "own" : "tv";
         stream["capture"] = config::video.capture.empty() ? "automatic" : config::video.capture;

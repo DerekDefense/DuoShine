@@ -23,6 +23,8 @@ Every change to Sunshine's own files is marked `duoshine` in a comment. `git dif
 | `scripts/duoshine/` | building and testing. The workflows only call these scripts. `make_icon.py` draws the icon in every form |
 | `SUNSHINE.json` | the Sunshine version DuoShine is based on, and the security fixes brought over since |
 
+After a missed reply, a paired client can read `GET /duoshine/stream` again. `stream.kilobits` gives the accepted total bitrate in Kbps, even while the encoder catches up. The optional `stream.paceMbps` gives the sender's packet pacing limit within a frame in whole Mbps. The network may deliver packets more slowly.
+
 ## Test coverage
 
 | What | Where |
