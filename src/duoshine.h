@@ -39,7 +39,7 @@ namespace duoshine {
     bool hdr;
   };
 
-  /// Called by the encoding thread each time an encoder has been made for `channel`.
+  /// Called by the encoding thread when an encoder starts or its bitrate changes in place.
   void encoding_started(const void *channel, encoding_t encoding);
 
   /// Called when a session is over.
@@ -63,6 +63,7 @@ namespace duoshine {
   /// Whether a running encoder can stay when a client wishes for other settings.
   enum class renewal_e {
     keep,  ///< it stays: what it makes is near enough
+    retune,  ///< change the running PyroWave encoder's frame budget before the next picture
     when_quiet,  ///< a new one, once no other wish has come for QUIET: a bitrate is often set in many small steps
     now,  ///< a new one at once
   };
@@ -72,8 +73,8 @@ namespace duoshine {
 
   /**
    * @brief Decides it. Making an encoder during a stream isn't free of risk with every graphics driver, so one stays while it
-   * makes no more than the bitrate now allowed, and at least 80% of it. PyroWave's are cheap to make.
-   * @param running What the running encoder was made with.
+   * makes no more than the bitrate now allowed, and at least 80% of it. PyroWave can take a new limit for every frame.
+   * @param running What the running encoder is using.
    * @param wanted What is wished for now.
    */
   renewal_e renewal(const video::config_t &running, const video::config_t &wanted);

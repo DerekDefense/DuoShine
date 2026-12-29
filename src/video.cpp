@@ -2067,7 +2067,7 @@ namespace video {
     const encoder_t &encoder,
     void *channel_data,
     std::shared_ptr<platf::img_t> &last_img,  // duoshine: the picture an encoder made during a stream starts from
-    const std::function<bool(const config_t &)> &renew  // duoshine: whether a wish asks for another encoder than one made with this
+    const std::function<bool(duoshine::encoding_t &, encode_session_t &)> &renew  // duoshine: apply a wish or ask for a new encoder
   ) {
     auto bit_depth = encode_device->colorspace.bit_depth;
     auto is_hdr = colorspace_is_hdr(encode_device->colorspace);
@@ -2104,7 +2104,8 @@ namespace video {
     auto idr_events = mail->event<bool>(mail::idr);
     auto invalidate_ref_frames_events = mail->event<std::pair<int64_t, int64_t>>(mail::invalidate_ref_frames);
     auto reconfigure_event = mail->event<config_t>(mail::reconfigure);  // duoshine
-    duoshine::encoding_started(channel_data, {config, config.videoFormat == pyrowave::VIDEO_FORMAT ? "pyrowave"s : std::string {encoder.name} + " " + std::string {encoder.codec_from_config(config).name}, disp->width, disp->height, bit_depth, is_hdr});
+    duoshine::encoding_t running {config, config.videoFormat == pyrowave::VIDEO_FORMAT ? "pyrowave"s : std::string {encoder.name} + " " + std::string {encoder.codec_from_config(config).name}, disp->width, disp->height, bit_depth, is_hdr};
+    duoshine::encoding_started(channel_data, running);
 
     // duoshine: where the display follows the client, a picture can be left from before the change
     auto fits = [&disp](const platf::img_t &img) {
@@ -2137,7 +2138,7 @@ namespace video {
       //
       // If we have to reinit before we have received any captured frames, we will encode
       // the blank dummy frame just to let Moonlight know that we're alive.
-      auto renewing = renew(config);  // duoshine
+      auto renewing = renew(running, *session);  // duoshine
       if (shutdown_event->peek() || !images->running() || (reinit_event.peek() && frame_nr > 1) || renewing) {
         // Frames still inside a slow encoder are gone with it. The next one takes their numbers, so nobody counts them as lost.
         if ((renewing || reconfigure_event->peek()) && session->last_sent > 0) {
@@ -2591,13 +2592,24 @@ namespace video {
         wished = std::chrono::steady_clock::now();
       }
     };
-    const std::function<bool(const config_t &)> renew = [&](const config_t &running) {
+    const std::function<bool(duoshine::encoding_t &, encode_session_t &)> renew = [&](duoshine::encoding_t &running, encode_session_t &session) {
       look_for_wish();
       if (!wish) {
         return false;
       }
-      auto verdict = duoshine::renewal(running, *wish);
-      if (verdict == duoshine::renewal_e::keep) {
+      auto verdict = duoshine::renewal(running.config, *wish);
+      if (verdict == duoshine::renewal_e::retune) {
+        auto pyro = dynamic_cast<pyrowave::session_t *>(&session);
+        if (!pyro) {
+          return true;
+        }
+        // duoshine: between frames, on the same thread that hands the limit to PyroWave.
+        // Compare the next wish with this new rate, even if it goes right back to the starting one.
+        pyro->set_bitrate(*wish);
+        running.config.bitrate = wish->bitrate;
+        duoshine::encoding_started(channel_data, running);
+      }
+      if (verdict == duoshine::renewal_e::keep || verdict == duoshine::renewal_e::retune) {
         adopt(*wish);  // only the bitrate differs: whatever is made next is made with it
         wish.reset();
         return false;
