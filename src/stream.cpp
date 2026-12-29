@@ -2259,14 +2259,6 @@ namespace stream {
       return session.launch_session_id;
     }
 
-    void went_back(session_t &session, const video::config_t &now) {
-      std::lock_guard lock {session.live_mutex};
-      session.live.format = now.videoFormat;
-      session.live.deep = now.dynamicRange;
-      session.live.full_colour = now.chromaSamplingType == 1;
-      session.live.hdr = now.wantsHdr && now.dynamicRange;
-    }
-
     video::config_t wanted_config(session_t &session, const live_t &wanted) {
       auto config = session.config.monitor;
       config.width = wanted.width;

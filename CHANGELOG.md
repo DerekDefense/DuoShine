@@ -2,6 +2,11 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
+## 1.4.0-beta.10 (29 December 2026)
+
+- When changing codecs, DuoShine requests a fresh starting frame and retries the chosen encoder if it stalls. It reports the new codec once that frame is ready to send. An unsupported choice leaves the running stream alone.
+- When a change needs a new capture source, as can happen with HDR on SteamOS, DuoShine waits for the old source to finish before using the new one.
+
 ## 1.4.0-beta.9 (29 December 2026)
 
 - DuoShine now tells DuoLight how quickly it sends the packets of each frame. This helps Dynamic Bitrate distinguish the PC's own pacing from a slower Wi-Fi connection.

@@ -71,8 +71,6 @@ namespace stream {
     void change(session_t &session, const live_t &wanted);
     /// What the encoder would be asked for.
     video::config_t wanted_config(session_t &session, const live_t &wanted);
-    /// The codec that was asked for didn't work out, and this is what is sent instead.
-    void went_back(session_t &session, const video::config_t &now);
     /// When it began, as a number that goes up.
     std::uint32_t number(session_t &session);
     bool goes_to(session_t &session, const boost::asio::ip::address &address);

@@ -25,6 +25,8 @@ Every change to Sunshine's own files is marked `duoshine` in a comment. `git dif
 
 After a missed reply, a paired client can read `GET /duoshine/stream` again. `stream.kilobits` gives the accepted total bitrate in Kbps, even while the encoder catches up. The optional `stream.paceMbps` gives the sender's packet pacing limit within a frame in whole Mbps. The network may deliver packets more slowly.
 
+On a live codec change, `stream.codec` describes the most recent encoder to queue a keyframe. The device still has to receive and decode it. The replacement requests its own keyframe, asks again after 250 ms without one and retries the encoder if no keyframe comes out within a second. A runtime failure keeps the requested settings for the next attempt. A newer choice takes precedence. After repeated failures the stream ends so the client can reconnect. When `refused.codec` says the format is unsupported, none of that request's picture settings are applied.
+
 ## Test coverage
 
 | What | Where |

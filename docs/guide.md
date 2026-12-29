@@ -122,9 +122,13 @@ A DuoLight that has these tests can ask DuoShine for two things, while no game i
 
 Both are for paired devices only, and end as soon as a game is started.
 
-### Dynamic bitrate (alpha)
+### Dynamic bitrate
 
 On Wi-Fi, a version of DuoLight with *Dynamic bitrate* can lower the bitrate while you play and raise it again when the connection improves. There is nothing to turn on in DuoShine. With PyroWave, the picture can lose some fine detail at a lower bitrate, but changing the bitrate keeps the same encoder running. Changing codecs still starts a new encoder.
+
+### Changing codecs
+
+DuoShine asks the new encoder for a complete starting frame. If that fails, it tries the selected encoder again. DuoLight 1.3.0-beta.12 can also ask for a fresh frame and reconnect with the chosen codec if necessary. A format that the PC knows it cannot make is refused before changing the running stream.
 
 ## Switching from Sunshine
 

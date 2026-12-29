@@ -217,6 +217,7 @@ namespace video {
 
   struct encode_session_t {
     int64_t last_sent = 0;  // duoshine: the number of the newest frame that left the encoder
+    bool sent_keyframe = false;  // duoshine: a newly created encoder may not have produced any usable picture yet
 
     virtual ~encode_session_t() = default;
 

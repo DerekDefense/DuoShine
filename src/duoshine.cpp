@@ -27,7 +27,6 @@ namespace duoshine {
   namespace {
     std::mutex mutex;
     std::map<const void *, encoding_t> encodings;
-    std::map<const void *, std::string> failures;  // what a stream couldn't become, until the next wish
 
     const char *codec_name(int format) {
       switch (format) {
@@ -69,16 +68,6 @@ namespace duoshine {
   void encoding_ended(const void *channel) {
     std::lock_guard lock {mutex};
     encodings.erase(channel);
-    failures.erase(channel);
-  }
-
-  void change_failed(void *channel, const video::config_t &now) {
-    auto &session = *static_cast<stream::session_t *>(channel);
-    auto wanted = stream::session::live(session);
-    stream::session::went_back(session, now);
-    std::lock_guard lock {mutex};
-    auto name = wanted.format == 0 ? "H.264" : wanted.format == 1 ? "HEVC" : wanted.format == 2 ? "AV1" : "PyroWave";
-    failures.insert_or_assign(channel, "This PC can't make "s + (wanted.deep ? "10-bit " : "") + name + (wanted.full_colour ? " with 4:4:4" : "") + '.');
   }
 
   std::uint8_t mark(const video::config_t &config) {
@@ -192,7 +181,6 @@ namespace duoshine {
 
         live.wireless = wish.value("wireless", live.wireless);
 
-        auto before = live;
         if (wish.contains("codec")) {
           auto name = wish.at("codec").get<std::string>();
           for (auto format : {0, 1, 2, pyrowave::VIDEO_FORMAT}) {
@@ -205,18 +193,11 @@ namespace duoshine {
           live.hdr = wish.value("hdr", live.hdr) && live.deep;
           if (name != codec_name(live.format) || !video::can_encode(stream::session::wanted_config(*session, live))) {
             refused["codec"] = "This PC can't encode that.";
-            live.format = before.format;
-            live.deep = before.deep;
-            live.full_colour = before.full_colour;
-            live.hdr = before.hdr;
           }
         }
-        {
-          std::lock_guard lock {mutex};
-          failures.erase(session.get());
-        }
         // Another screen, or another brightness, for the game that is running. Everything else follows from there.
-        if (wish.contains("screen") || wish.contains("peak")) {
+        // Keep an unsupported codec's bitrate, screen and colour settings out of the running stream.
+        if (!refused.contains("codec") && (wish.contains("screen") || wish.contains("peak"))) {
           auto name = wish.value("screen", screen::in_use() ? "own"s : "tv"s);
           auto peak = number("peak", screen::nits() ? screen::nits() : 1000, 100, 10000);
           auto before = std::pair {screen::in_use(), screen::nits()};
@@ -230,7 +211,9 @@ namespace duoshine {
             mail::man->event<int>(mail::switch_display)->raise(-1);
           }
         }
-        stream::session::change(*session, live);
+        if (!refused.contains("codec")) {
+          stream::session::change(*session, live);
+        }
       } catch (const json::exception &e) {
         refused["request"] = "Not understood.";
         BOOST_LOG(warning) << "DuoShine: a change that couldn't be read: "sv << e.what();
@@ -240,9 +223,6 @@ namespace duoshine {
     if (session) {
       auto live = stream::session::live(*session);
       std::lock_guard lock {mutex};
-      if (auto it = failures.find(session.get()); it != failures.end()) {
-        refused["codec"] = it->second;
-      }
       if (auto it = encodings.find(session.get()); it != encodings.end()) {
         auto stream = describe(it->second);
         stream["kilobits"] = live.kilobits;

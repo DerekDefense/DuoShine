@@ -39,14 +39,31 @@ namespace duoshine {
     bool hdr;
   };
 
-  /// Called by the encoding thread when an encoder starts or its bitrate changes in place.
+  /// Called by the encoding thread after its first keyframe or a bitrate change in place.
   void encoding_started(const void *channel, encoding_t encoding);
 
   /// Called when a session is over.
   void encoding_ended(const void *channel);
 
-  /// Called when what a client asked for while playing can't be done, and the stream goes on with `now` instead.
-  void change_failed(void *channel, const video::config_t &now);
+  /// Ask a new encoder for a keyframe even if the previous one consumed the client's request.
+  /// Give slow encoders time to produce it before trying again.
+  struct first_picture_t {
+    using clock = std::chrono::steady_clock;
+    clock::time_point began;
+    clock::time_point next = began;
+
+    bool ask(clock::time_point now) {
+      if (now < next) {
+        return false;
+      }
+      next = now + std::chrono::milliseconds(250);
+      return true;
+    }
+
+    bool expired(clock::time_point now) const {
+      return now - began >= std::chrono::seconds(1);
+    }
+  };
 
   /**
    * @brief Which codec a frame is in, in the byte that goes along with each frame once a client has changed it while playing.

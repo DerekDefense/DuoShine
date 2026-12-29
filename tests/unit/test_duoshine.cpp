@@ -58,6 +58,24 @@ TEST(DuoShineEncoder, IsMadeAtOnceForAnythingElse) {
   EXPECT_EQ(renewal(running, hdr), renewal_e::now);
 }
 
+TEST(DuoShineEncoder, RequestsTheFirstKeyframeAgainWithoutFloodingTheEncoder) {
+  using namespace std::chrono_literals;
+  using opening = duoshine::first_picture_t;
+  const auto start = opening::clock::time_point {} + 10s;
+  opening first {start};
+  EXPECT_TRUE(first.ask(start));
+  EXPECT_FALSE(first.ask(start + 1ms));
+  EXPECT_FALSE(first.ask(start + 249ms));
+  EXPECT_TRUE(first.ask(start + 250ms));
+  EXPECT_FALSE(first.expired(start + 999ms));
+  EXPECT_TRUE(first.expired(start + 1s));
+
+  // A new choice starts its own wait even if the previous one just asked.
+  opening next {start + 251ms};
+  EXPECT_TRUE(next.ask(start + 251ms));
+  EXPECT_FALSE(next.expired(start + 1s));
+}
+
 TEST(DuoShineEncoder, RetunesPyroWaveInBothDirections) {
   const auto high = wish_of(800'000, 20, pyrowave::VIDEO_FORMAT);
   const auto low = wish_of(200'000, 20, pyrowave::VIDEO_FORMAT);
