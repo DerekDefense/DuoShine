@@ -70,6 +70,7 @@ Good to know:
 - **If it fails,** SteamOS's own returns by itself, and the panel and `duoshine screen` show why. If the TV should stay dark the first time, switch the PC off by holding its power button. That brings SteamOS's own back too.
 - **To undo it,** use the switch in the panel or `duoshine screen off`. Nothing restarts. SteamOS's own Gamescope returns with the next start of Gaming Mode.
 - **The TV back right now,** without leaving on the device: `duoshine screen back`.
+- **A display connected to an iPad** can have its own picture and sound settings in DuoLight. Choose *Big display* and *Made for this device* to have SteamOS match that display. *Same as the TV* keeps the screen attached to the PC. The signal shown by a TV can differ from what a game draws. *Save a report* in the panel includes the size requested and the sizes seen by Steam and games.
 - **Steam's own resolution setting** lists only the usual 16:9 sizes, up to the largest that fits, and calls that one *Native*. It stands for your device's full size. A smaller one makes a demanding game faster and still fills your device's screen. A game that remembers a size of its own needs the new one chosen in its settings once.
 - Shortly after a start, turning it on waits until Steam has run for a minute, because SteamOS resets Steam after several very short sessions. The panel counts the seconds, and until then you can cancel.
 

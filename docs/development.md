@@ -78,7 +78,7 @@ On a live codec change, `stream.codec` describes the most recent encoder to queu
 | --- | --- |
 | *SteamOS* | builds the package and the patched Gamescope, runs all tests, and records the network traffic. It fails if DuoShine contacts anything but the client and the local network's discovery |
 | *Windows* | builds, installs and uninstalls |
-| *Release* | runs both, then prepares a release as a draft. Started by hand. For a prerelease, *quick* leaves out all trials except installing and updating on SteamOS |
+| *Release* | runs both, then prepares a release as a draft. Started by hand. For a prerelease, *quick* runs the SteamOS install and update trial. Select *screen* as well to check display switching and restoration |
 | *Published* | installs, updates and uninstalls the published release as described in the README, and verifies its signatures. Runs after every release |
 | *Sunshine* | compares `SUNSHINE.json` with Sunshine's security advisories every day, and opens an issue if a fix is missing |
 
@@ -89,7 +89,7 @@ Pushing to `main` doesn't change what users install. Actions are pinned to commi
 1. Update [CHANGELOG.md](../CHANGELOG.md).
 2. Run *Actions, Release* on `main`, with the new number and a short summary. A number such as `1.0.1-beta.1` makes a prerelease.
 
-The workflow builds everything from scratch and runs all tests. For a prerelease that changes little, *quick* runs only the one for installing and updating. It writes the version and checksum into `steamos/install.sh`, lists all files in `checksums.txt`, has GitHub attest them, and puts them into a draft that only the repository's owner sees. The filled-in installer also gets a commit of its own with the version's tag, because DuoShine 1.1.0 and older look for it there.
+The workflow builds everything from scratch and runs all tests. For a prerelease that changes little, *quick* checks installing and updating. With *screen* it also checks the virtual screen, 4K at 120 Hz, a lower game resolution and return to the original display. It writes the version and checksum into `steamos/install.sh`, lists all files in `checksums.txt`, has GitHub attest them, and puts them into a draft that only the repository's owner sees. The filled-in installer also gets a commit of its own with the version's tag, because DuoShine 1.1.0 and older look for it there.
 
 3. Open [DuoSign](https://github.com/DerekDefense/DuoLoader/blob/main/docs/development.md#publishing-a-release), which is part of DuoLoader, on the Mac that has the key. It shows the draft. Enter the release code, which is the beginning of the commit that was meant to be released, such as `1a2b3c4`. DuoSign checks GitHub's proof that every file was built from that commit. Then **Sign and Publish** signs `checksums.txt` and publishes the draft.
 

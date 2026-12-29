@@ -15,7 +15,8 @@ on:
   workflow_call:
     inputs:
       version: { type: string, required: true }
-      quick: { type: boolean, default: false } # of the trials, only installing and updating
+      quick: { type: boolean, default: false } # installing and updating
+      screen: { type: boolean, default: false } # also check the device screen with quick
 
 concurrency:
   group: steamos-${{ inputs.version || 'main' }}
@@ -129,7 +130,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: DerekDefense/DuoLight
-          ref: 6e0834726022b0cc7ee0fe24c64b84b9410a6e00 # DuoLight 1.3.0-beta.1, the first that asks for a screen of its own
+          ref: 356639554f0cd14b7a693e13d1bde4e209667d41 # DuoLight 1.3.0-beta.14
           persist-credentials: false
       - run: |
           apt-get update -qq && apt-get install -y -qq libssl-dev libexpat1-dev libopus-dev >/dev/null
@@ -138,7 +139,7 @@ jobs:
         with: { name: duo-probe, path: duo-probe }
 
   gamescope:
-    if: ${{ !inputs.quick }}
+    if: ${{ !inputs.quick || inputs.screen }}
     needs: [build, probe]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -148,6 +149,8 @@ jobs:
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
       # One that runs without a graphics card stands in for it
       - run: bash scripts/duoshine/try_in_docker.sh duoshine-steamos/duoshine-steamos.tar.gz duo-probe/duo-probe duoshine-gamescope/test/gamescope
+        env:
+          TRIAL: ${{ inputs.quick && 'screen' || '' }}
 
   # Updating from 1.0.0, installing afresh, pairing and uninstalling, as a user does it with a terminal.
   install:

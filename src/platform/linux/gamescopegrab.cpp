@@ -147,21 +147,28 @@ namespace gamescope {
     using size_t = std::pair<int, int>;
     using sizes_t = std::array<std::optional<size_t>, 2>;
 
+    /// Some sessions give Steam and games a single shared Xwayland screen.
+    sizes_t targets(int width, int height) const {
+      size_t size {width, height};
+      return {size, displays[1] ? std::optional {size} : std::nullopt};
+    }
+
     /// The screens that Steam and games see now.
     sizes_t sizes() const {
       sizes_t result;
       for (std::size_t server = 0; server < displays.size(); ++server) {
         if (displays[server]) {
           XWindowAttributes attributes {};
-          XGetWindowAttributes(displays[server], DefaultRootWindow(displays[server]), &attributes);
-          result[server] = size_t {attributes.width, attributes.height};
+          if (XGetWindowAttributes(displays[server], DefaultRootWindow(displays[server]), &attributes)) {
+            result[server] = size_t {attributes.width, attributes.height};
+          }
         }
       }
       return result;
     }
 
     /// Gives Steam and games screens of these sizes. Bigger than the PC's own is fine: Gamescope fits them.
-    void set_sizes(const sizes_t &wanted) const {
+    bool set_sizes(const sizes_t &wanted) const {
       auto now = sizes();
       for (long server : {1L, 0L}) {
         if (!wanted[server] || !now[server] || wanted[server] == now[server]) {
@@ -178,6 +185,18 @@ namespace gamescope {
           std::this_thread::sleep_for(10ms);
         }
       }
+      return check_sizes(wanted);
+    }
+
+    bool check_sizes(const sizes_t &wanted) const {
+      auto actual = sizes();
+      auto label = [](const std::optional<size_t> &size) {
+        return size ? std::format("{}x{}", size->first, size->second) : "unavailable"s;
+      };
+      bool matched = (!wanted[0] || actual[0] == wanted[0]) && (!wanted[1] || actual[1] == wanted[1]);
+      BOOST_LOG(info) << "[gamescope] Steam screen "sv << label(actual[0]) << " (requested "sv << label(wanted[0])
+                      << "), game screen "sv << label(actual[1]) << " (requested "sv << label(wanted[1]) << ')';
+      return matched;
     }
 
     /// The PC's own sizes, kept on Gamescope's display itself: they outlive DuoShine if it stops in the middle of a game,
@@ -213,19 +232,14 @@ namespace gamescope {
 
     /// Where Gamescope keeps the EDID of the screen in use, for games.
     std::string edid_file() const {
-      Atom type;
-      int format;
-      unsigned long count;
-      unsigned long left;
-      unsigned char *data = nullptr;
-      std::string file;
-      if (XGetWindowProperty(displays[0], DefaultRootWindow(displays[0]), XInternAtom(displays[0], "GAMESCOPE_DISPLAY_EDID_PATH", False), 0, 1024, False, AnyPropertyType, &type, &format, &count, &left, &data) == Success && data) {
-        if (format == 8) {
-          file.assign(reinterpret_cast<char *>(data), count);
-        }
-        XFree(data);
-      }
-      return file;
+      return text("GAMESCOPE_DISPLAY_EDID_PATH");
+    }
+
+    /// Our virtual connector offers exactly one mode. The TV can already have the requested size.
+    bool device_mode(const std::string &mode, int fps, bool hdr) const {
+      return text("GAMESCOPE_DISPLAY_MODE_LIST_EXTERNAL") == mode &&
+             property(displays[0], "GAMESCOPE_DISPLAY_REFRESH_RATE_FEEDBACK") == fps &&
+             property(displays[0], "GAMESCOPE_DISPLAY_SUPPORTS_HDR") == int(hdr);
     }
 
     void forget() const {
@@ -234,6 +248,22 @@ namespace gamescope {
     }
 
   private:
+    std::string text(const char *name) const {
+      Atom type;
+      int format;
+      unsigned long count;
+      unsigned long left;
+      unsigned char *data = nullptr;
+      std::string value;
+      if (XGetWindowProperty(displays[0], DefaultRootWindow(displays[0]), XInternAtom(displays[0], name, False), 0, 1024, False, AnyPropertyType, &type, &format, &count, &left, &data) == Success && data) {
+        if (format == 8 && count && !left) {
+          value.assign(reinterpret_cast<char *>(data), count - (data[count - 1] == 0));
+        }
+        XFree(data);
+      }
+      return value;
+    }
+
     static std::optional<long> property(Display *display, const char *name, long place = 0) {
       auto atom = XInternAtom(display, name, True);
       if (atom == None) {
@@ -347,9 +377,9 @@ namespace gamescope {
             control.keep(control.sizes());
           }
         }
-        control_t::size_t wanted {wanted_width, wanted_height};
-        control.set_sizes({wanted, wanted});
-        BOOST_LOG(info) << "[gamescope] Games now see a screen of "sv << wanted_width << 'x' << wanted_height;
+        if (!control.set_sizes(control.targets(wanted_width, wanted_height))) {
+          BOOST_LOG(warning) << "[gamescope] Couldn't confirm both screen sizes"sv;
+        }
       } else {
         BOOST_LOG(warning) << "[gamescope] Can't reach Gamescope's controls, so games keep the size they have"sv;
       }
@@ -438,7 +468,7 @@ namespace gamescope {
       width = env_width = logical_width = env_logical_width = game.width;
       height = env_height = logical_height = env_logical_height = game.height;
       BOOST_LOG(info) << "[gamescope] Offered "sv << picture_width << 'x' << picture_height << ", asked for "sv << asked.first << 'x' << asked.second
-                      << ", the game is "sv << width << 'x' << height << " at "sv << picture_x << ',' << picture_y;
+                      << ", capture after cropping "sv << width << 'x' << height << " at "sv << picture_x << ',' << picture_y;
     }
 
   private:
@@ -463,24 +493,35 @@ namespace platf {
 
   bool gamescope_set_screen(int width, int height, int fps, int nits) {
     gamescope::control_t control;
-    gamescope::control_t::size_t wanted {width, height};
-    if (control) {
+    if (!control) {
+      BOOST_LOG(warning) << "[gamescope] Can't verify the screen without Gamescope's controls"sv;
+      return false;
+    }
+    {
       std::lock_guard lock {gamescope::sizes_mutex};
       if (!control.kept()) {
         control.keep(control.sizes());
       }
     }
-    if (!gamescope::tell(std::format("{}x{}@{}:{}", width, height, fps, nits))) {
+    auto mode = std::format("{}x{}@{}", width, height, fps);
+    auto wanted = control.targets(width, height);
+    if (!gamescope::tell(std::format("{}:{}", mode, nits))) {
       return false;
     }
-    if (control) {
-      // It changes with its next picture. A game that starts now should find the new screen already.
-      for (int i = 0; i < 150 && control.sizes()[0] != wanted; ++i) {
-        std::this_thread::sleep_for(10ms);
-      }
-      control.set_sizes({wanted, wanted});
+    // Wait for the virtual output itself before setting the two X screens. Their size alone
+    // can't tell a new 120 Hz screen from the old 60 Hz one at the same resolution.
+    auto applied = [&] {
+      return control.device_mode(mode, fps, nits > 0);
+    };
+    for (int i = 0; i < 150 && !applied(); ++i) {
+      std::this_thread::sleep_for(10ms);
     }
-    return true;
+    if (!applied()) {
+      control.check_sizes(wanted);
+      BOOST_LOG(warning) << "[gamescope] Couldn't confirm the requested virtual output "sv << mode << (nits ? " HDR"sv : " SDR"sv);
+      return false;
+    }
+    return control.set_sizes(wanted) && applied();
   }
 
   bool gamescope_own_screen() {
@@ -492,9 +533,12 @@ namespace platf {
     std::lock_guard lock {gamescope::sizes_mutex};
     if (gamescope::control_t control; control) {
       if (auto own = control.kept()) {
-        control.set_sizes(*own);
-        control.forget();
-        BOOST_LOG(info) << "[gamescope] Steam and games have their own screen sizes back"sv;
+        if (control.set_sizes(*own)) {
+          control.forget();
+          BOOST_LOG(info) << "[gamescope] Steam and games have their own screen sizes back"sv;
+        } else {
+          BOOST_LOG(warning) << "[gamescope] Kept the original sizes for another attempt at restoring them"sv;
+        }
       }
     }
   }

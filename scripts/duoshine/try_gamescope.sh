@@ -81,6 +81,51 @@ steam 3840 2160; is "a size left over from the TV is the device's" "$(game)" 133
 wait %%; tail -4 /tmp/own.log; within 8 "$tv"; sleep 1; is "every screen after leaving" "$(games)" "$before"
 [[ -z ${HDR:-} ]] || is "HDR arrives on the device" "$(grep -c 'event: hdr(true' /tmp/own.log)" 1
 [[ -z ${HDR:-} ]] || is "how bright, for the device" "$(sed -n 's/^brightest: \([0-9]*\).*/\1/p' /tmp/own.log)" 1600
+echo "== a 4K 120 Hz device on a PC with a 4K 60 Hz screen"
+# The two outputs have the same size. Wait for the refresh and both X screens, independent of encoder speed.
+timeout 60 "$probe" play 127.0.0.1 game=Desktop codec=hevc speed=120 screen=3840x2160 megabits=20 ownScreen=own seconds=12 >/tmp/uhd.log 2>&1 & uhd=$!
+confirmed="Gaming Mode is on the device's screen, 3840x2160@120"
+for _ in {1..100}; do
+	grep -Fq "$confirmed" /tmp/sunshine.log && [[ $(root GAMESCOPE_DISPLAY_REFRESH_RATE_FEEDBACK) == 120 && $(game) == "$tv" && $(size) == "$tv" ]] && break
+	sleep 0.2
+done
+is "the mode offered to Steam" "$(root GAMESCOPE_DISPLAY_MODE_LIST_EXTERNAL)" 3840x2160@120
+is "the refresh in use" "$(root GAMESCOPE_DISPLAY_REFRESH_RATE_FEEDBACK)" 120
+is "Steam's screen" "$(size)" "$tv"; is "the game's screen" "$(game)" "$tv"
+is "DuoShine confirmed the mode" "$(grep -Fc "$confirmed" /tmp/sunshine.log)" 1
+python3 - "$(root GAMESCOPE_DISPLAY_EDID_PATH)" <<'PY' || { echo "!! wrong EDID for 4K at 120 Hz"; fine=; }
+from pathlib import Path
+import sys
+edid = Path(sys.argv[1]).read_bytes()
+assert len(edid) == 128 * (1 + edid[126])
+assert all(sum(edid[i:i+128]) % 256 == 0 for i in range(0, len(edid), 128))
+t = edid[54:72]
+x, y = t[2] | (t[4] & 240) << 4, t[5] | (t[7] & 240) << 4
+hz = int.from_bytes(t[:2], "little") * 10000 / ((x + t[3] + ((t[4] & 15) << 8)) * (y + t[6] + ((t[7] & 15) << 8)))
+assert (x, y, round(hz)) == (3840, 2160, 60), "base timing for older readers"
+cta = edid[128:256]
+assert cta[0] == 2
+i, modes, preferred = 4, [], []
+while i < cta[2]:
+    tag, length = cta[i] >> 5, cta[i] & 31
+    block = cta[i+1:i+1+length]
+    if tag == 2:
+        modes.extend(block)
+    if tag == 7 and block[0] == 13:
+        preferred.extend(block[1:])
+    i += length + 1
+assert i == cta[2] and 118 in modes and preferred[0] == 118, "4K120 must be offered and preferred"
+PY
+steam 1920 1080; is "a lower game resolution stays lower" "$(game)" 1920x1080
+is "Steam keeps its native size" "$(size)" "$tv"
+steam 3840 2160; is "native again" "$(game)" "$tv"
+wait "$uhd" || { echo "!! 4K probe failed"; fine=; }; tail -4 /tmp/uhd.log
+for _ in {1..40}; do
+	[[ $(root GAMESCOPE_DISPLAY_REFRESH_RATE_FEEDBACK) == 60 && $(games) == "$before" ]] && break
+	sleep 0.2
+done
+is "the PC's refresh after leaving" "$(root GAMESCOPE_DISPLAY_REFRESH_RATE_FEEDBACK)" 60
+is "every screen after 4K" "$(games)" "$before"
 own 60 seconds=1 folds=12 2>&1 | tail -2; within 8 "$tv"; sleep 1; is "every screen after folding" "$(games)" "$before"
 echo "a device that is suddenly gone:"; own 60 seconds=50 >/tmp/gone.log 2>&1 & within 20 1336x940; sleep 3; pkill -9 -f "play 127.0.0.1"; sleep 25
 is "half a minute later it could go on" "$(size)" 1336x940; within 55 "$tv"; sleep 1; is "and after a minute" "$(games)" "$before"

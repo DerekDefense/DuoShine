@@ -4,8 +4,8 @@ name: Release
 # else sees. DuoSign, on the Mac of the person who has the key, checks where it comes from, signs it and publishes it
 # (docs/development.md). Until then a number can be prepared again. What was published under it stays as it is.
 #
-# It builds `main` from nothing and puts it through every trial, or with `quick`, for a prerelease, only through the one for
-# updating. Then it writes the version and the package's checksum into
+# It builds `main` from nothing. For prereleases, `quick` keeps the update trial, plus the screen trial if selected.
+# Then it writes the version and the package's checksum into
 # steamos/install.sh, which becomes a file of the release, and also a commit of its own that carries the version's tag, where
 # DuoShine 1.1.0 and older look for it. GitHub signs which commit and which workflow each file came from.
 # A number such as 1.0.1-beta.1 makes a prerelease, which is offered only to people who chose to include them.
@@ -19,7 +19,11 @@ on:
         description: "What is new, in a sentence or two"
         required: true
       quick:
-        description: "For a prerelease: of the trials, only installing and updating on SteamOS. When the rest passed them already"
+        description: "For a prerelease, check installing and updating on SteamOS. Add the screen trial below if needed."
+        type: boolean
+        default: false
+      screen:
+        description: "With quick, include the SteamOS screen and restoration trial"
         type: boolean
         default: false
 
@@ -56,7 +60,7 @@ jobs:
   steamos:
     needs: number
     uses: ./.github/workflows/steamos.yml
-    with: { version: "${{ inputs.version }}", quick: "${{ inputs.quick }}" }
+    with: { version: "${{ inputs.version }}", quick: "${{ inputs.quick }}", screen: "${{ inputs.screen }}" }
 
   windows:
     needs: number
