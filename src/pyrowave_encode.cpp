@@ -49,6 +49,7 @@ namespace pyrowave {
       x(pyrowave_encoder_create) \
         x(pyrowave_encoder_destroy) \
           x(pyrowave_encoder_encode_cpu) \
+            x(pyrowave_encoder_set_ycbcr_scaling_factor) \
             x(pyrowave_encoder_encode_gpu_scaled) \
               x(pyrowave_encoder_get_mapped_raw_bitstream) \
                 x(pyrowave_encoder_packetize) \
@@ -320,6 +321,8 @@ namespace pyrowave {
         // The picture belongs to another program. It is borrowed for the time of the encoding.
         pyrowave_gpu_external_reference reference {image, VK_QUEUE_FAMILY_FOREIGN_EXT};
         pyrowave_gpu_sync_operation borrow {&reference, 1, {}};
+        // A 10-bit picture from memory, as the blank one at the start, leaves the encoder scaling up what a shared one doesn't need.
+        library().pyrowave_encoder_set_ycbcr_scaling_factor(encoder, 1.0f);
         return library().pyrowave_encoder_encode_gpu_scaled(encoder, &borrow, &borrow, &request, &rate);
       }
 

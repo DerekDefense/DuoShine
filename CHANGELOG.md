@@ -2,6 +2,10 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
+## 1.4.0-beta.7 (29 December 2026)
+
+- Fixed: with 10 bits or HDR, PyroWave could begin with a picture of harsh edges on grey, or stay black, right after a game was started or the device's screen changed.
+
 ## 1.4.0-beta.6 (29 December 2026)
 
 - **A test of the network.** A paired device can have DuoShine send it test data at one bitrate after another, spaced as a stream is, and see what arrives, what is lost and when. Where the PC can tell, it says how fast its network card is. It needs a DuoLight that has the test.
