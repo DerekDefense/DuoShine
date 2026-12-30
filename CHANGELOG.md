@@ -2,10 +2,12 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
-## 1.4.0-beta.12 (29 December 2026)
+## 1.4.0-beta.13 (30 December 2026)
 
-- **SteamOS** now advertises the requested high refresh rate on the display made for a streaming device, including 4K at 120 Hz. Older display readers get a compatible timing.
-- DuoShine checks the mode Gamescope applied and reports the sizes Steam and games actually received. An unconfirmed switch can be retried and the PC's original screen is still restored when you leave.
+- **Back to the streaming of 1.4.0-beta.7.** The changes to live bitrate, packet spacing and codec changes from 1.4.0-beta.8 to beta.11 are taken out. *Dynamic Bitrate* in DuoLight 1.3.0-beta.10 to beta.13 no longer finds its counterpart here. What follows is new since beta.7.
+- **Changing the codec:** with HDR on SteamOS, the new encoder could start on a capture that was just being replaced. It now waits for the new one. An encoder that fails is tried again, and the codec you chose is kept. Before, the stream went back to the last one.
+- **SteamOS: the TV stays dark while a device only starts over,** for up to 20 seconds, instead of showing the game in between. It comes back as before when you leave or the game ends. Needs DuoLight 1.3.0-beta.15.
+- Fixed: **SteamOS:** the screen made for a 4K display at 120 Hz was announced to games with about 76 Hz.
 
 ## 1.4.0-beta.11 (29 December 2026)
 

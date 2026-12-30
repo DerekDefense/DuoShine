@@ -2553,6 +2553,9 @@ namespace video {
     // Encoding takes place on this thread
     platf::adjust_thread_priority(platf::thread_priority_e::high);
 
+    // duoshine: the display of a capture that was asked to start anew. No encoder is made for it any more.
+    std::weak_ptr<platf::display_t> leaving;
+    std::chrono::steady_clock::time_point leaving_since;
     // duoshine: makes this the stream's settings. The display is started again if it has to change with them.
     auto adopt = [&](const config_t &wanted) {
       auto before = config;
@@ -2575,12 +2578,13 @@ namespace video {
                          (follows && (config.width != before.width || config.height != before.height || (hdr(config) && pyrowave(config) != pyrowave(before))));
       if (new_display) {
         last_img.reset();
-        mail::man->event<int>(mail::switch_display)->raise(-1);
-        for (int i = 0; i < 50 && !ref->reinit_event.peek(); i++) {
-          std::this_thread::sleep_for(2ms);
+        if (leaving.expired()) {
+          auto lg = ref->display_wp.lock();
+          leaving = *ref->display_wp;
+          leaving_since = std::chrono::steady_clock::now();
         }
+        mail::man->event<int>(mail::switch_display)->raise(-1);
       }
-      return new_display;
     };
     // duoshine: the newest wish that hasn't been taken yet, and when it came. An encoder isn't made again without need.
     std::optional<config_t> wish;
@@ -2604,31 +2608,21 @@ namespace video {
       }
       return verdict == duoshine::renewal_e::now || std::chrono::steady_clock::now() - wished >= duoshine::QUIET;
     };
-    std::optional<config_t> worked;  // the settings of the last encoder that did its work
-    auto trouble_since = std::chrono::steady_clock::time_point::max();
-    // duoshine: a change that this PC can't do is taken back, so the stream goes on as it was. Without that, or when nothing works
-    // any more, it is tried for a while and then given up, which the client is told. It would wait for a picture for ever.
+    std::uint8_t trouble_with = 0;  // duoshine: duoshine::mark() of the codec that doesn't work, 0 while all is well
+    std::chrono::steady_clock::time_point trouble_since;
+    // duoshine: an encoder that can't be made is tried again for a while, with the newest wish each time, and then the stream is
+    // given up, which the client is told. It would wait for a picture for ever. A codec that was chosen isn't swapped for another.
     auto give_up = [&]() {
       auto now = std::chrono::steady_clock::now();
-      if (worked && duoshine::mark(*worked) != duoshine::mark(config)) {
-        BOOST_LOG(warning) << "DuoShine: that didn't work, so the stream goes on as before"sv;
-        auto back = *worked;
-        back.width = config.width;
-        back.height = config.height;
-        back.framerate = config.framerate;
-        back.framerateX100 = config.framerateX100;
-        back.bitrate = config.bitrate;
-        worked.reset();
-        duoshine::change_failed(channel_data, back);
-        adopt(back);
-        return false;
+      if (trouble_with != duoshine::mark(config)) {
+        trouble_with = duoshine::mark(config);
+        trouble_since = now;
       }
-      trouble_since = std::min(trouble_since, now);
       if (now - trouble_since > 5s) {
         BOOST_LOG(error) << "DuoShine: no picture for 5 seconds, so this stream is ended"sv;
         return true;
       }
-      std::this_thread::sleep_for(50ms);
+      std::this_thread::sleep_for(now - trouble_since < 1s ? 100ms : 300ms);
       return false;
     };
 
@@ -2644,11 +2638,19 @@ namespace video {
       // One is being made here anyway, so a wish doesn't have to wait.
       look_for_wish();
       if (wish) {
-        auto new_display = adopt(*wish);
+        adopt(*wish);
         wish.reset();
-        if (new_display) {
-          continue;
+      }
+
+      // duoshine: the capture may take a moment to start anew. It may also have done so between two looks, and then the old
+      // display is gone.
+      if (!leaving.expired()) {
+        if (std::chrono::steady_clock::now() - leaving_since > 5s) {
+          BOOST_LOG(error) << "DuoShine: the capture didn't start anew within 5 seconds, so this stream is ended"sv;
+          return;
         }
+        std::this_thread::sleep_for(10ms);
+        continue;
       }
 
       // Wait for the display to be ready
@@ -2706,8 +2708,7 @@ namespace video {
       }
       encoder_proved(fine);
       if (fine || frame_nr > first_frame + 1) {
-        worked = config;
-        trouble_since = std::chrono::steady_clock::time_point::max();
+        trouble_with = 0;
       }
       if (!fine) {
         last_img.reset();

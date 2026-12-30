@@ -27,7 +27,6 @@ namespace duoshine {
   namespace {
     std::mutex mutex;
     std::map<const void *, encoding_t> encodings;
-    std::map<const void *, std::string> failures;  // what a stream couldn't become, until the next wish
 
     const char *codec_name(int format) {
       switch (format) {
@@ -69,16 +68,6 @@ namespace duoshine {
   void encoding_ended(const void *channel) {
     std::lock_guard lock {mutex};
     encodings.erase(channel);
-    failures.erase(channel);
-  }
-
-  void change_failed(void *channel, const video::config_t &now) {
-    auto &session = *static_cast<stream::session_t *>(channel);
-    auto wanted = stream::session::live(session);
-    stream::session::went_back(session, now);
-    std::lock_guard lock {mutex};
-    auto name = wanted.format == 0 ? "H.264" : wanted.format == 1 ? "HEVC" : wanted.format == 2 ? "AV1" : "PyroWave";
-    failures.insert_or_assign(channel, "This PC can't make "s + (wanted.deep ? "10-bit " : "") + name + (wanted.full_colour ? " with 4:4:4" : "") + '.');
   }
 
   std::uint8_t mark(const video::config_t &config) {
@@ -148,7 +137,7 @@ namespace duoshine {
 
   std::string stream_request(const boost::asio::ip::address &address, const std::string &body) {
     using nlohmann::json;
-    json answer {{"version", PROJECT_VERSION}, {"can", {"size", "speed", "bitrate", "protection", "codec", "move", "pace", "trial", "clip"}}};
+    json answer {{"version", PROJECT_VERSION}, {"can", {"size", "speed", "bitrate", "protection", "codec", "move", "pace", "trial", "clip", "leaves"}}};
     json refused = json::object();
     if (screen::state() == screen::state_e::ready) {
       answer["can"].push_back("screen");
@@ -162,15 +151,20 @@ namespace duoshine {
     // A device that has just been plugged in isn't known by its address yet, but by what only the two of them know.
     auto token = wish.contains("session") && wish["session"].is_string() ? wish["session"].get<std::string>() : ""s;
     auto session = token.empty() ? nullptr : rtsp_stream::find_session(token);
-    if (session && wish.value("move", json {}) == true) {
+    // Said just before a device leaves for good, and nothing else comes of such a request.
+    const bool leaving = wish.value("leaving", json {}) == true;
+    if (session && !leaving && wish.value("move", json {}) == true) {
       stream::session::move(*session, address);
       answer["moving"] = true;
     }
     if (!session) {
       session = rtsp_stream::find_session(address);
     }
-    if (session && !wish.empty()) {
-      auto live = stream::session::live(*session);
+    if (session && leaving) {
+      stream::session::leaving(*session);
+    } else if (session && !wish.empty()) {
+      const auto running = stream::session::live(*session);
+      auto live = running;
       try {
         auto number = [&](const char *name, int now, int low, int high) {
           if (!wish.contains(name)) {
@@ -209,14 +203,11 @@ namespace duoshine {
             live.deep = before.deep;
             live.full_colour = before.full_colour;
             live.hdr = before.hdr;
+            live.kilobits = running.kilobits;  // meant for the codec that was refused
           }
         }
-        {
-          std::lock_guard lock {mutex};
-          failures.erase(session.get());
-        }
         // Another screen, or another brightness, for the game that is running. Everything else follows from there.
-        if (wish.contains("screen") || wish.contains("peak")) {
+        if (!refused.contains("codec") && (wish.contains("screen") || wish.contains("peak"))) {
           auto name = wish.value("screen", screen::in_use() ? "own"s : "tv"s);
           auto peak = number("peak", screen::nits() ? screen::nits() : 1000, 100, 10000);
           auto before = std::pair {screen::in_use(), screen::nits()};
@@ -240,9 +231,6 @@ namespace duoshine {
     if (session) {
       auto live = stream::session::live(*session);
       std::lock_guard lock {mutex};
-      if (auto it = failures.find(session.get()); it != failures.end()) {
-        refused["codec"] = it->second;
-      }
       if (auto it = encodings.find(session.get()); it != encodings.end()) {
         auto stream = describe(it->second);
         stream["kilobits"] = live.kilobits;

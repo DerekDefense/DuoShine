@@ -9,6 +9,7 @@
 #pragma once
 
 // standard includes
+#include <chrono>
 #include <string>
 
 namespace rtsp_stream {
@@ -30,8 +31,17 @@ namespace duoshine::screen {
   void prepare(const rtsp_stream::launch_session_t &session);
   /// Somebody plays.
   void playing();
-  /// Nobody plays any more. The PC gets its own screen back: at once if the device left, or in a minute if it was only lost.
-  void over(bool lost);
+  /**
+   * @brief How long the device's screen is kept after the last stream has ended: for a minute if the connection was lost, and
+   * next to not at all if the device left. A device that says when it leaves for good (`duoLeaves`) and hasn't is only
+   * starting over, and is waited for a while.
+   * @param lost The connection broke.
+   * @param says_leaving The device says when it leaves for good.
+   * @param left It has said so.
+   */
+  std::chrono::seconds kept_for(bool lost, bool says_leaving, bool left);
+  /// Nobody plays any more. The PC gets its own screen back after this long, unless somebody plays again.
+  void over(std::chrono::seconds wait);
   /// The PC's own screen, now.
   void give_back();
   /// The same when DuoShine starts, which may have been interrupted in the middle of a game.

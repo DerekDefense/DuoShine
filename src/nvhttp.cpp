@@ -420,6 +420,7 @@ namespace nvhttp {
     launch_session->own_screen = get_arg(args, "duoScreen", "") == "own"sv;  // duoshine
     launch_session->peak = std::clamp((int) util::from_view(get_arg(args, "duoPeak", "1000")), 100, 10000);  // duoshine
     launch_session->wireless = get_arg(args, "duoWireless", "") == "1"sv;  // duoshine
+    launch_session->says_leaving = get_arg(args, "duoLeaves", "") == "1"sv;  // duoshine
 
     // Encrypted RTSP is enabled with client reported corever >= 1
     auto corever = util::from_view(get_arg(args, "corever", "0"));

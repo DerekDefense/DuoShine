@@ -426,6 +426,8 @@ namespace stream {
     std::mutex live_mutex;
     session::live_t live;
     std::atomic<bool> lost {false};  // the connection broke, and nobody left
+    bool says_leaving {false};  // duoshine: the client says when it leaves for good, so without that it may only be starting over
+    std::atomic<bool> left {false};  // duoshine: it has said so
 
     // duoshine: a device that goes on over another way, as from Wi-Fi to a cable. See session::move().
     std::mutex way_mutex;  // for the two peers above, which change while they are read, and for what follows
@@ -2125,7 +2127,9 @@ namespace stream {
           display_device::revert_configuration();
         }
 
-        duoshine::screen::over(session.lost);  // and platf::streaming_will_stop(), when the PC has its own screen back
+        // duoshine: when the game itself has ended, nobody starts over
+        const bool left = session.left || !proc::proc.running();
+        duoshine::screen::over(duoshine::screen::kept_for(session.lost, session.says_leaving, left));  // and platf::streaming_will_stop(), when the PC has its own screen back
       }
 
       BOOST_LOG(debug) << "Session ended"sv;
@@ -2185,6 +2189,7 @@ namespace stream {
       session->config = config;
       session->config.monitor.largestFrame = (int) duoshine::largest_frame(config.packetsize);  // duoshine
       session->protection = config::stream.fec_percentage;
+      session->says_leaving = launch_session.says_leaving;  // duoshine
       session->live = {config.monitor.width, config.monitor.height, config.monitor.framerate, config.configuredKilobits, config::stream.fec_percentage, config.monitor.videoFormat, config.monitor.dynamicRange != 0, config.monitor.chromaSamplingType == 1, config.monitor.wantsHdr && config.monitor.dynamicRange, launch_session.wireless};
 
       session->control.connect_data = launch_session.control_connect_data;
@@ -2259,14 +2264,6 @@ namespace stream {
       return session.launch_session_id;
     }
 
-    void went_back(session_t &session, const video::config_t &now) {
-      std::lock_guard lock {session.live_mutex};
-      session.live.format = now.videoFormat;
-      session.live.deep = now.dynamicRange;
-      session.live.full_colour = now.chromaSamplingType == 1;
-      session.live.hdr = now.wantsHdr && now.dynamicRange;
-    }
-
     video::config_t wanted_config(session_t &session, const live_t &wanted) {
       auto config = session.config.monitor;
       config.width = wanted.width;
@@ -2332,6 +2329,10 @@ namespace stream {
       session.next_way = net::normalize_address(address);
       session.next_way_until = std::chrono::steady_clock::now() + 10s;
       BOOST_LOG(info) << "DuoShine: the device goes on from "sv << session.next_way;
+    }
+
+    void leaving(session_t &session) {
+      session.left = true;
     }
   }  // namespace session
 }  // namespace stream

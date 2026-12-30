@@ -308,10 +308,10 @@ index 16e6536..0c44033 100644
  	/////////////////////////
 diff --git a/src/duoshine.cpp b/src/duoshine.cpp
 new file mode 100644
-index 0000000..6398387
+index 0000000..a6f2aa5
 --- /dev/null
 +++ b/src/duoshine.cpp
-@@ -0,0 +1,295 @@
+@@ -0,0 +1,370 @@
 +#include "duoshine.h"
 +
 +#include "color_helpers.h"
@@ -380,17 +380,70 @@ index 0000000..6398387
 +			}
 +		} };
 +
-+	static void SetChecksum( uint8_t *pBlock )
++	// Puts the byte that makes these add up to nothing behind them.
++	static void SetChecksum( uint8_t *pBytes, int nBytes = 127 )
 +	{
 +		uint8_t uSum = 0;
-+		for ( int i = 0; i < 127; i++ )
-+			uSum += pBlock[i];
-+		pBlock[127] = uint8_t( 0u - uSum );
++		for ( int i = 0; i < nBytes; i++ )
++			uSum += pBytes[i];
++		pBytes[nBytes] = uint8_t( 0u - uSum );
++	}
++
++	// The screen's mode where neither the base EDID nor a CTA code can say it: an extension in DisplayID 1.3, whose detailed
++	// timing has a clock of 24 bits. Blanking is that of the base timing.
++	static void AddDisplayID( std::vector<uint8_t> &edid, const Screen &screen, uint32_t uClock )
++	{
++		edid.resize( 3 * 128 );
++		edid[0x7e] = 2;
++		uint8_t *p = &edid[256];
++		p[0] = 0x70; // DisplayID
++		p[1] = 0x13; // version 1.3
++		// Bytes of data blocks, and two of padding, without which libdisplay-info 0.2 takes the section's checksum for padding
++		// that isn't empty. p[3] and p[4] stay 0: an extension, and no section follows.
++		p[2] = 3 + 20 + 2;
++		p[5] = 0x03; // Type I detailed timing
++		p[7] = 20;
++		uint8_t *pTiming = &p[8];
++		pTiming[0] = ( uClock - 1 ) & 0xff; // in 10 kHz, and like all that follows one less than it is
++		pTiming[1] = ( uClock - 1 ) >> 8;
++		pTiming[2] = ( uClock - 1 ) >> 16;
++		pTiming[3] = 0x88; // preferred, no particular aspect ratio
++		// Picture, blank, front porch and sync, across and then down. The top bit says that a sync is positive.
++		const int nValues[] = { screen.nWidth, 80, 0x8000 | 16, 32, screen.nHeight, 49, 0x8000 | 3, 5 };
++		for ( int i = 0; i < 8; i++ )
++		{
++			pTiming[4 + 2 * i] = ( nValues[i] - 1 ) & 0xff;
++			pTiming[5 + 2 * i] = ( nValues[i] - 1 ) >> 8;
++		}
++		SetChecksum( p + 1, 4 + p[2] ); // of the DisplayID section
++		SetChecksum( p ); // and of the block
 +	}
 +
 +	static std::vector<uint8_t> MakeEdid( const Screen &screen )
 +	{
-+		std::vector<uint8_t> edid = gamescope::GenerateSimpleEdid( screen.nWidth, screen.nHeight );
++		// In 10 kHz
++		auto Clock = []( int nWidth, int nHeight, int nHz )
++		{
++			return uint32_t( ( uint64_t( nWidth + 80 ) * ( nHeight + 49 ) * nHz + 5000 ) / 10'000 );
++		};
++		// The base timing ends at 655.35 MHz, and Gamescope's at 3840 pixels a side: 4K at 120 Hz takes 1039 MHz. Such a screen
++		// has the same picture at 60 Hz or less there, and its own mode in an extension.
++		const uint32_t uNativeClock = Clock( screen.nWidth, screen.nHeight, screen.nRefresh );
++		const bool bExtended = uNativeClock > 0xffff || std::max( screen.nWidth, screen.nHeight ) > 3840;
++		int nWidth = screen.nWidth, nHeight = screen.nHeight, nHz = screen.nRefresh;
++		if ( bExtended )
++		{
++			while ( std::max( nWidth, nHeight ) > 3840 )
++			{
++				nWidth /= 2;
++				nHeight /= 2;
++			}
++			nHz = std::min( nHz, 60 );
++			while ( Clock( nWidth, nHeight, nHz ) > 0xffff )
++				nHz /= 2;
++		}
++		const uint32_t uClock = Clock( nWidth, nHeight, nHz );
++		std::vector<uint8_t> edid = gamescope::GenerateSimpleEdid( nWidth, nHeight );
 +
 +		// Display P3, what Apple's screens show.
 +		static constexpr uint8_t s_DisplayP3[] = { 0xee, 0x91, 0xa3, 0x54, 0x4c, 0x99, 0x26, 0x0f, 0x50, 0x54 };
@@ -399,13 +452,13 @@ index 0000000..6398387
 +		// The size in centimetres isn't known.
 +		edid[0x15] = edid[0x16] = 0;
 +
-+		const uint64_t ulPixels = uint64_t( screen.nWidth + 80 ) * ( screen.nHeight + 49 ) * screen.nRefresh;
++		if ( bExtended )
++			edid[0x18] &= ~0x02; // the base timing isn't the screen's own
 +		for ( int i = 0x36; i < 0x7e; i += 18 )
 +		{
 +			uint8_t *pDesc = &edid[i];
 +			if ( pDesc[0] || pDesc[1] )
 +			{
-+				const uint32_t uClock = uint32_t( std::min<uint64_t>( ulPixels / 10'000, 0xffff ) );
 +				pDesc[0] = uClock & 0xff;
 +				pDesc[1] = uClock >> 8;
 +				pDesc[3] = 80;                     // Blank beside the picture
@@ -424,14 +477,22 @@ index 0000000..6398387
 +			}
 +			else if ( pDesc[3] == 0xfd )
 +			{
-+				pDesc[5] = std::min( screen.nRefresh, 40 );
-+				pDesc[6] = std::min( screen.nRefresh, 255 );
++				const int nMaxKHz = ( nHeight + 49 ) * nHz / 1000 + 1;
++				if ( bExtended || nHz > 255 || nMaxKHz > 255 )
++				{
++					// Limits that can't hold the screen's own mode would rule it out, so there are none.
++					std::fill( pDesc, pDesc + 18, 0 );
++					pDesc[3] = 0x10;    // an empty descriptor
++					edid[0x18] &= ~0x01; // and no range of speeds
++					continue;
++				}
++				pDesc[5] = std::min( nHz, 40 );
++				pDesc[6] = nHz;
 +				pDesc[7] = 15;
-+				pDesc[8] = std::min( ( screen.nHeight + 49 ) * screen.nRefresh / 1000 + 1, 255 );
-+				pDesc[9] = uint8_t( std::min<uint64_t>( ulPixels / 10'000'000 + 1, 255 ) );
++				pDesc[8] = nMaxKHz;
++				pDesc[9] = uClock / 1000 + 1;
 +			}
 +		}
-+		SetChecksum( edid.data() );
 +
 +		// Gamescope's own extension doesn't say where its blocks end, so nobody finds the one about HDR in it.
 +		static constexpr uint8_t s_HDR[] = {
@@ -441,12 +502,26 @@ index 0000000..6398387
 +		uint8_t *pExtension = &edid[128];
 +		std::fill( pExtension + 2, pExtension + 128, 0 );
 +		pExtension[2] = 4;
++		// 4K at 100 and 120 Hz have codes in CTA-861, which more readers know than DisplayID.
++		uint8_t uCode = 0;
++		if ( screen.nWidth == 3840 && screen.nHeight == 2160 )
++			uCode = screen.nRefresh == 120 ? 118 : screen.nRefresh == 100 ? 117 : 0;
++		if ( uCode )
++		{
++			// The mode, and that it is preferred over the base timing
++			const uint8_t s_Mode[] = { 0x41, uCode, 0xe2, 0x0d, uCode };
++			memcpy( pExtension + pExtension[2], s_Mode, sizeof( s_Mode ) );
++			pExtension[2] += sizeof( s_Mode );
++		}
 +		if ( screen.nNits > 0 )
 +		{
-+			memcpy( pExtension + 4, s_HDR, sizeof( s_HDR ) );
++			memcpy( pExtension + pExtension[2], s_HDR, sizeof( s_HDR ) );
 +			pExtension[2] += sizeof( s_HDR );
 +		}
 +		SetChecksum( pExtension );
++		if ( bExtended && !uCode )
++			AddDisplayID( edid, screen, uNativeClock );
++		SetChecksum( edid.data() );
 +
 +		if ( auto oPatched = gamescope::PatchEdid( edid, screen.hdrInfo, false ) )
 +			return *oPatched;

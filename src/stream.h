@@ -71,8 +71,6 @@ namespace stream {
     void change(session_t &session, const live_t &wanted);
     /// What the encoder would be asked for.
     video::config_t wanted_config(session_t &session, const live_t &wanted);
-    /// The codec that was asked for didn't work out, and this is what is sent instead.
-    void went_back(session_t &session, const video::config_t &now);
     /// When it began, as a number that goes up.
     std::uint32_t number(session_t &session);
     bool goes_to(session_t &session, const boost::asio::ip::address &address);
@@ -81,5 +79,7 @@ namespace stream {
     /// The device goes on from another address, as after it was plugged into a cable. For a few seconds its pings may come from there,
     /// and picture and sound follow them. The control stream finds its way by itself, as ENet follows what it can decrypt.
     void move(session_t &session, const boost::asio::ip::address &address);
+    /// The device says that it is about to leave for good, so the PC's own screen needn't wait for it.
+    void leaving(session_t &session);
   }  // namespace session
 }  // namespace stream

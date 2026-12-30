@@ -45,9 +45,6 @@ namespace duoshine {
   /// Called when a session is over.
   void encoding_ended(const void *channel);
 
-  /// Called when what a client asked for while playing can't be done, and the stream goes on with `now` instead.
-  void change_failed(void *channel, const video::config_t &now);
-
   /**
    * @brief Which codec a frame is in, in the byte that goes along with each frame once a client has changed it while playing.
    * Bits 0 to 2: H.264, HEVC, AV1, PyroWave. Bit 3: 4:4:4. Bit 4: 10 bits. Bit 5: HDR. Bit 7 is always set.

@@ -5,6 +5,7 @@
 #include "../tests_common.h"
 
 #include <src/duoshine.h>
+#include <src/duoshine_screen.h>
 #include <src/pyrowave_encode.h>
 
 namespace {
@@ -121,4 +122,25 @@ TEST(DuoShineLargestFrame, StaysBelowWhatFourBlocksCarry) {
   }
   // 2400 Mbps at 60 frames a second fits
   EXPECT_GE(duoshine::largest_frame(1392), 2'400'000'000ULL / 8 / 60);
+}
+
+TEST(DuoShineScreen, IsKeptAMinuteForADeviceThatWasLost) {
+  using namespace std::chrono_literals;
+  for (bool says_leaving : {false, true}) {
+    for (bool left : {false, true}) {
+      EXPECT_EQ(duoshine::screen::kept_for(true, says_leaving, left), 60s);
+    }
+  }
+}
+
+TEST(DuoShineScreen, IsGivenBackAtOnceToADeviceThatLeft) {
+  using namespace std::chrono_literals;
+  EXPECT_EQ(duoshine::screen::kept_for(false, false, false), 2s);
+  EXPECT_EQ(duoshine::screen::kept_for(false, false, true), 2s);
+  EXPECT_EQ(duoshine::screen::kept_for(false, true, true), 2s);
+}
+
+TEST(DuoShineScreen, WaitsForADeviceThatOnlyStartsOver) {
+  using namespace std::chrono_literals;
+  EXPECT_EQ(duoshine::screen::kept_for(false, true, false), 20s);
 }

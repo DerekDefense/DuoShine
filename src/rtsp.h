@@ -33,6 +33,7 @@ namespace rtsp_stream {
     bool own_screen = false;  // duoshine: the client wants a screen made for it
     int peak = 0;  // duoshine: how bright the client's screen gets, in nits
     bool wireless = false;  // duoshine: the client is connected by radio
+    bool says_leaving = false;  // duoshine: the client says when it leaves for good
     int width;
     int height;
     int fps;

@@ -37,6 +37,8 @@ namespace duoshine::screen {
     constexpr auto LOST = 60s;
     /// A device that leaves may only be starting over, with another setting. So this isn't quite at once.
     constexpr auto LEFT = 2s;
+    /// A device that would have said that it leaves for good, and didn't, is starting over. The TV stays dark for that.
+    constexpr auto RETURNING = 20s;
 
     struct screen_t {
       int width;
@@ -174,10 +176,17 @@ namespace duoshine::screen {
     ++turn;
   }
 
-  void over(bool lost) {
+  std::chrono::seconds kept_for(bool lost, bool says_leaving, bool left) {
+    if (lost) {
+      return LOST;
+    }
+    return says_leaving && !left ? RETURNING : LEFT;
+  }
+
+  void over(std::chrono::seconds wait) {
     std::lock_guard lock {mutex};
     if (now) {
-      give_back_after(lost ? LOST : LEFT);
+      give_back_after(wait);
     } else {
       platf::streaming_will_stop();
     }
