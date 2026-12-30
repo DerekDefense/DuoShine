@@ -130,7 +130,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: DerekDefense/DuoLight
-          ref: 356639554f0cd14b7a693e13d1bde4e209667d41 # DuoLight 1.3.0-beta.14
+          ref: 1628efc95a598693b3450d8efbec3f82f9eecc5e # DuoLight 1.3.0-beta.15, the first that says when it leaves
           persist-credentials: false
       - run: |
           apt-get update -qq && apt-get install -y -qq libssl-dev libexpat1-dev libopus-dev >/dev/null

@@ -127,6 +127,8 @@ done
 is "the PC's refresh after leaving" "$(root GAMESCOPE_DISPLAY_REFRESH_RATE_FEEDBACK)" 60
 is "every screen after 4K" "$(games)" "$before"
 own 60 seconds=1 folds=12 2>&1 | tail -2; within 8 "$tv"; sleep 1; is "every screen after folding" "$(games)" "$before"
+echo "a device that only starts over, and doesn't say that it leaves:"; own 60 seconds=2 leave=no >/tmp/over.log 2>&1; sleep 8
+is "the TV stays dark meanwhile" "$(size)" 1336x940; within 20 "$tv"; sleep 1; is "and has its picture back when nobody comes" "$(games)" "$before"
 echo "a device that is suddenly gone:"; own 60 seconds=50 >/tmp/gone.log 2>&1 & within 20 1336x940; sleep 3; pkill -9 -f "play 127.0.0.1"; sleep 25
 is "half a minute later it could go on" "$(size)" 1336x940; within 55 "$tv"; sleep 1; is "and after a minute" "$(games)" "$before"
 alive "after the device's screen"; fi
