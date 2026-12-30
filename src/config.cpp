@@ -498,7 +498,7 @@ namespace config {
     },  // vt
 
     {
-      false,  // strict_rc_buffer
+      true,  // strict_rc_buffer. duoshine: a frame is no larger than its share of the bitrate, as with the other encoders
     },  // vaapi
 
     {

@@ -5,6 +5,7 @@ Changes in Sunshine itself are in [Sunshine's releases](https://github.com/Lizar
 ## 1.4.0-beta.14 (30 December 2026)
 
 - **Linux and SteamOS: VA-API encodes H.264, HEVC and AV1** where the graphics driver offers it, instead of Vulkan. On a Radeon, an HEVC encoder that Vulkan made in the middle of a game could stand still for ten seconds, and then Gaming Mode started anew and the TV came back. Vulkan is still used where VA-API isn't available, and can be chosen under *Configuration*, *Advanced*, *Force a Specific Encoder*. PyroWave isn't affected.
+- **VA-API on AMD:** *Strictly enforce frame bitrate limits* is on unless you turn it off, so a single frame can't take much more than its share of the bitrate. That suits Wi-Fi better, and is how the Vulkan encoder worked.
 - **Changing the codec:** a new encoder has to deliver a picture within a second, or another one is made. Until it does, DuoShine asks it for one four times a second, and doesn't tell DuoLight that the new codec is there.
 - **PyroWave takes another bitrate or loss protection without a new encoder,** from the next frame on.
 - **SteamOS:** a game only starts once Gamescope has the device's screen with its size and its refresh rate. Before, only the size was looked at, which says nothing when the TV has the same. If Gamescope doesn't take the TV back at the end, it is asked again.
