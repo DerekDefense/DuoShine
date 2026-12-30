@@ -1169,10 +1169,12 @@ namespace video {
     &mediafoundation,
 #endif
 #if defined(__linux__) || defined(linux) || defined(__linux) || defined(__FreeBSD__)
+    // duoshine: VA-API before Vulkan. On a Radeon, a Vulkan encoder made in the middle of a game could stand still until the
+    // driver reset the graphics card. Vulkan is there for what VA-API can't do, or when it is chosen in the settings.
+    &vaapi,
   #ifdef SUNSHINE_BUILD_VULKAN
     &vulkan,
   #endif
-    &vaapi,
 #endif
 #ifdef __APPLE__
     &videotoolbox,
@@ -1593,6 +1595,7 @@ namespace video {
       packet->replacements = session.replacements;
       packet->mark = session.mark;
       packet->channel_data = channel_data;
+      session.sent_key_frame |= packet->is_idr();  // duoshine
       session.last_sent = packet->frame_index();
       packets->raise(std::move(packet));
     }
@@ -1616,6 +1619,7 @@ namespace video {
     packet->after_ref_frame_invalidation = encoded_frame.after_ref_frame_invalidation;
     packet->frame_timestamp = frame_timestamp;
     packet->mark = session.mark;
+    session.sent_key_frame |= packet->is_idr();  // duoshine
     session.last_sent = packet->frame_index();
     packets->raise(std::move(packet));
 
@@ -1639,6 +1643,7 @@ namespace video {
       packet->channel_data = channel_data;
       packet->frame_timestamp = frame_timestamp;
       packet->mark = session.mark;
+      session.sent_key_frame = true;  // duoshine: each of these stands alone
       session.last_sent = frame_nr;
       packets->raise(std::move(packet));
       return 0;
@@ -2067,7 +2072,8 @@ namespace video {
     const encoder_t &encoder,
     void *channel_data,
     std::shared_ptr<platf::img_t> &last_img,  // duoshine: the picture an encoder made during a stream starts from
-    const std::function<bool(const config_t &)> &renew  // duoshine: whether a wish asks for another encoder than one made with this
+    bool &proved,  // duoshine: set once this encoder has sent a picture that a decoder can begin with
+    const std::function<bool(duoshine::encoding_t &, encode_session_t &)> &renew  // duoshine: apply a wish or ask for a new encoder
   ) {
     auto bit_depth = encode_device->colorspace.bit_depth;
     auto is_hdr = colorspace_is_hdr(encode_device->colorspace);
@@ -2083,7 +2089,10 @@ namespace video {
     // to restart encoding as soon as possible. For cases where the NVENC driver
     // hang occurs, this thread may probably never exit, but it will allow
     // streaming to continue without requiring a full restart of Sunshine.
-    auto fail_guard = util::fail_guard([&encoder, &session] {
+    const auto first_frame = frame_nr;  // duoshine
+    auto fail_guard = util::fail_guard([&encoder, &session, &frame_nr, first_frame] {
+      // duoshine: pictures that never left the encoder are gone with it. The next one takes their numbers, so nobody counts them as lost.
+      frame_nr = session->last_sent > 0 ? (int) session->last_sent + 1 : first_frame;
       if (encoder.flags & ASYNC_TEARDOWN) {
         std::thread encoder_teardown_thread {[session = std::move(session)]() mutable {
           BOOST_LOG(info) << "Starting async encoder teardown";
@@ -2103,8 +2112,7 @@ namespace video {
     auto packets = mail::man->queue<packet_t>(mail::video_packets);
     auto idr_events = mail->event<bool>(mail::idr);
     auto invalidate_ref_frames_events = mail->event<std::pair<int64_t, int64_t>>(mail::invalidate_ref_frames);
-    auto reconfigure_event = mail->event<config_t>(mail::reconfigure);  // duoshine
-    duoshine::encoding_started(channel_data, {config, config.videoFormat == pyrowave::VIDEO_FORMAT ? "pyrowave"s : std::string {encoder.name} + " " + std::string {encoder.codec_from_config(config).name}, disp->width, disp->height, bit_depth, is_hdr});
+    duoshine::encoding_t running {config, config.videoFormat == pyrowave::VIDEO_FORMAT ? "pyrowave"s : std::string {encoder.name} + " " + std::string {encoder.codec_from_config(config).name}, disp->width, disp->height, bit_depth, is_hdr};
 
     // duoshine: where the display follows the client, a picture can be left from before the change
     auto fits = [&disp](const platf::img_t &img) {
@@ -2129,6 +2137,9 @@ namespace video {
       }
     }
 
+    // duoshine: an encoder that replaces another one has to show soon that it works
+    const bool replaces = first_frame > 1;
+    duoshine::first_picture_t first {std::chrono::steady_clock::now()};
     while (true) {
       // Break out of the encoding loop if any of the following are true:
       // a) The stream is ending
@@ -2137,12 +2148,8 @@ namespace video {
       //
       // If we have to reinit before we have received any captured frames, we will encode
       // the blank dummy frame just to let Moonlight know that we're alive.
-      auto renewing = renew(config);  // duoshine
+      auto renewing = renew(running, *session);  // duoshine
       if (shutdown_event->peek() || !images->running() || (reinit_event.peek() && frame_nr > 1) || renewing) {
-        // Frames still inside a slow encoder are gone with it. The next one takes their numbers, so nobody counts them as lost.
-        if ((renewing || reconfigure_event->peek()) && session->last_sent > 0) {
-          frame_nr = (int) session->last_sent + 1;
-        }
         break;
       }
 
@@ -2182,9 +2189,28 @@ namespace video {
         }
       }
 
+      // duoshine: the one before may have used up the client's wish for a key frame
+      if (replaces && !proved && !requested_idr_frame && first.ask(std::chrono::steady_clock::now())) {
+        session->request_idr_frame();
+      }
+
       if (encode(frame_nr++, *session, packets, channel_data, frame_timestamp)) {
         BOOST_LOG(error) << "Could not encode video packet"sv;
         return false;
+      }
+
+      // duoshine: an encoder that could be opened may still never give a picture. Only one that did is what the stream is said to be.
+      if (!proved) {
+        const auto now = std::chrono::steady_clock::now();
+        const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(now - first.began).count();
+        if (session->sent_key_frame) {
+          proved = true;
+          duoshine::encoding_started(channel_data, running);
+          BOOST_LOG(info) << "DuoShine: the first picture of "sv << running.encoder << " after "sv << took << " ms, frame "sv << session->last_sent;
+        } else if (replaces && first.is_overdue(now)) {
+          BOOST_LOG(warning) << "DuoShine: no picture from "sv << running.encoder << " in "sv << took << " ms, so another one is made"sv;
+          return false;
+        }
       }
 
       session->request_normal_frame();
@@ -2577,6 +2603,7 @@ namespace video {
       auto new_display = config.framerate != before.framerate || config.dynamicRange != before.dynamicRange || config.wantsHdr != before.wantsHdr ||
                          (follows && (config.width != before.width || config.height != before.height || (hdr(config) && pyrowave(config) != pyrowave(before))));
       if (new_display) {
+        BOOST_LOG(info) << "DuoShine: the capture starts anew for this"sv;
         last_img.reset();
         if (leaving.expired()) {
           auto lg = ref->display_wp.lock();
@@ -2595,13 +2622,25 @@ namespace video {
         wished = std::chrono::steady_clock::now();
       }
     };
-    const std::function<bool(const config_t &)> renew = [&](const config_t &running) {
+    const std::function<bool(duoshine::encoding_t &, encode_session_t &)> renew = [&](duoshine::encoding_t &running, encode_session_t &session) {
       look_for_wish();
       if (!wish) {
         return false;
       }
-      auto verdict = duoshine::renewal(running, *wish);
-      if (verdict == duoshine::renewal_e::keep) {
+      auto verdict = duoshine::renewal(running.config, *wish);
+      if (verdict == duoshine::renewal_e::retune) {
+        auto pyro = dynamic_cast<pyrowave::session_t *>(&session);
+        if (!pyro) {
+          return true;
+        }
+        // duoshine: this thread is also the one that encodes, so it is between two frames now
+        pyro->set_bitrate(*wish);
+        running.config.bitrate = wish->bitrate;
+        if (session.sent_key_frame) {
+          duoshine::encoding_started(channel_data, running);
+        }
+      }
+      if (verdict == duoshine::renewal_e::keep || verdict == duoshine::renewal_e::retune) {
         adopt(*wish);  // only the bitrate differs: whatever is made next is made with it
         wish.reset();
         return false;
@@ -2689,7 +2728,7 @@ namespace video {
       }
       hdr_event->raise(std::move(hdr_info));
 
-      auto first_frame = frame_nr;
+      bool proved = false;  // duoshine
       auto fine = encode_run(
         frame_nr,
         mail,
@@ -2701,13 +2740,16 @@ namespace video {
         *ref->encoder_p,
         channel_data,
         last_img,
+        proved,
         renew
       );
       if (ref->reinit_event.peek()) {
         last_img.reset();
       }
-      encoder_proved(fine);
-      if (fine || frame_nr > first_frame + 1) {
+      if (proved || !fine) {
+        encoder_proved(fine);
+      }
+      if (proved) {
         trouble_with = 0;
       }
       if (!fine) {

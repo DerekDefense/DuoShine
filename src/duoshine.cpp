@@ -94,7 +94,7 @@ namespace duoshine {
       return renewal_e::keep;
     }
     if (wanted.videoFormat == pyrowave::VIDEO_FORMAT) {
-      return renewal_e::now;
+      return renewal_e::retune;
     }
     auto near_enough = running.bitrate <= wanted.bitrate && (std::int64_t) running.bitrate * 5 >= (std::int64_t) wanted.bitrate * 4;
     return near_enough ? renewal_e::keep : renewal_e::when_quiet;

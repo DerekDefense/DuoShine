@@ -213,19 +213,20 @@ namespace gamescope {
 
     /// Where Gamescope keeps the EDID of the screen in use, for games.
     std::string edid_file() const {
-      Atom type;
-      int format;
-      unsigned long count;
-      unsigned long left;
-      unsigned char *data = nullptr;
-      std::string file;
-      if (XGetWindowProperty(displays[0], DefaultRootWindow(displays[0]), XInternAtom(displays[0], "GAMESCOPE_DISPLAY_EDID_PATH", False), 0, 1024, False, AnyPropertyType, &type, &format, &count, &left, &data) == Success && data) {
-        if (format == 8) {
-          file.assign(reinterpret_cast<char *>(data), count);
-        }
-        XFree(data);
-      }
-      return file;
+      return text("GAMESCOPE_DISPLAY_EDID_PATH");
+    }
+
+    /// What the screen in use can do, as Steam is told: the device's has one mode only.
+    std::string modes() const {
+      return text("GAMESCOPE_DISPLAY_MODE_LIST_EXTERNAL");
+    }
+
+    bool runs_at(int fps) const {
+      return property(displays[0], "GAMESCOPE_DISPLAY_REFRESH_RATE_FEEDBACK") == fps;
+    }
+
+    bool has_hdr() const {
+      return property(displays[0], "GAMESCOPE_DISPLAY_SUPPORTS_HDR").value_or(0) != 0;
     }
 
     void forget() const {
@@ -234,6 +235,22 @@ namespace gamescope {
     }
 
   private:
+    std::string text(const char *name) const {
+      Atom type;
+      int format;
+      unsigned long count;
+      unsigned long left;
+      unsigned char *data = nullptr;
+      std::string value;
+      if (XGetWindowProperty(displays[0], DefaultRootWindow(displays[0]), XInternAtom(displays[0], name, False), 0, 1024, False, AnyPropertyType, &type, &format, &count, &left, &data) == Success && data) {
+        if (format == 8) {
+          value.assign(reinterpret_cast<char *>(data), strnlen(reinterpret_cast<char *>(data), count));
+        }
+        XFree(data);
+      }
+      return value;
+    }
+
     static std::optional<long> property(Display *display, const char *name, long place = 0) {
       auto atom = XInternAtom(display, name, True);
       if (atom == None) {
@@ -470,14 +487,23 @@ namespace platf {
         control.keep(control.sizes());
       }
     }
-    if (!gamescope::tell(std::format("{}x{}@{}:{}", width, height, fps, nits))) {
+    auto mode = std::format("{}x{}@{}", width, height, fps);
+    if (!gamescope::tell(std::format("{}:{}", mode, nits))) {
       return false;
     }
     if (control) {
-      // It changes with its next picture. A game that starts now should find the new screen already.
-      for (int i = 0; i < 150 && control.sizes()[0] != wanted; ++i) {
+      // It changes with its next picture. A game that starts now should find the new screen already. The size alone doesn't tell,
+      // as the PC's own screen may have the same.
+      auto is_there = [&] {
+        return control.sizes()[0] == wanted && control.runs_at(fps) && control.modes().starts_with(mode);
+      };
+      auto asked = std::chrono::steady_clock::now();
+      while (!is_there() && std::chrono::steady_clock::now() - asked < 1500ms) {
         std::this_thread::sleep_for(10ms);
       }
+      BOOST_LOG(info) << "[gamescope] "sv << (is_there() ? "The device's screen is there"sv : "The device's screen isn't all there yet"sv) << " after "sv
+                      << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - asked).count() << " ms: "sv << control.modes()
+                      << (control.has_hdr() ? ", HDR"sv : ", SDR"sv);
       control.set_sizes({wanted, wanted});
     }
     return true;

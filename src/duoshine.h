@@ -39,11 +39,30 @@ namespace duoshine {
     bool hdr;
   };
 
-  /// Called by the encoding thread each time an encoder has been made for `channel`.
+  /// Called by the encoding thread once an encoder has sent its first key frame, and when its bitrate changes while it runs.
   void encoding_started(const void *channel, encoding_t encoding);
 
   /// Called when a session is over.
   void encoding_ended(const void *channel);
+
+  /// How long an encoder that replaces another one may take for its first key frame, and when it is asked for one again.
+  struct first_picture_t {
+    using clock = std::chrono::steady_clock;
+    clock::time_point began;
+    clock::time_point next = began;
+
+    bool ask(clock::time_point now) {
+      if (now < next) {
+        return false;
+      }
+      next = now + std::chrono::milliseconds {250};
+      return true;
+    }
+
+    bool is_overdue(clock::time_point now) const {
+      return now - began >= std::chrono::seconds {1};
+    }
+  };
 
   /**
    * @brief Which codec a frame is in, in the byte that goes along with each frame once a client has changed it while playing.
@@ -60,6 +79,7 @@ namespace duoshine {
   /// Whether a running encoder can stay when a client wishes for other settings.
   enum class renewal_e {
     keep,  ///< it stays: what it makes is near enough
+    retune,  ///< it stays, with another limit for its frames from the next one on: PyroWave
     when_quiet,  ///< a new one, once no other wish has come for QUIET: a bitrate is often set in many small steps
     now,  ///< a new one at once
   };
@@ -69,8 +89,8 @@ namespace duoshine {
 
   /**
    * @brief Decides it. Making an encoder during a stream isn't free of risk with every graphics driver, so one stays while it
-   * makes no more than the bitrate now allowed, and at least 80% of it. PyroWave's are cheap to make.
-   * @param running What the running encoder was made with.
+   * makes no more than the bitrate now allowed, and at least 80% of it. PyroWave takes a limit for each frame anyway.
+   * @param running What the running encoder goes by now.
    * @param wanted What is wished for now.
    */
   renewal_e renewal(const video::config_t &running, const video::config_t &wanted);

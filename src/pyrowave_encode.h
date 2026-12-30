@@ -7,6 +7,7 @@
 #pragma once
 
 // standard includes
+#include <cstddef>
 #include <memory>
 #include <vector>
 
@@ -21,6 +22,9 @@ namespace pyrowave {
   /// Whether this PC can encode PyroWave. Finds out once, by encoding something.
   bool available();
 
+  /// How many bytes a frame may have.
+  std::size_t frame_limit(const video::config_t &config);
+
   /// Only carries the colours; the session does the work.
   struct device_t: platf::encode_device_t {
     int convert(platf::img_t &) override {
@@ -30,6 +34,9 @@ namespace pyrowave {
 
   class session_t: public video::encode_session_t {
   public:
+    /// Another limit from the next frame on. Only for the thread that encodes.
+    virtual void set_bitrate(const video::config_t &config) = 0;
+
     /// The finished frame: eight bytes of width, height, whether it is HDR and a zero, then PyroWave's own data.
     /// Empty when this one has to be left out, which harms nothing, as every frame stands alone.
     virtual bool encode(std::vector<uint8_t> &frame) = 0;

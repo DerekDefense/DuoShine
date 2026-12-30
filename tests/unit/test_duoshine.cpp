@@ -59,10 +59,56 @@ TEST(DuoShineEncoder, IsMadeAtOnceForAnythingElse) {
   EXPECT_EQ(renewal(running, hdr), renewal_e::now);
 }
 
-TEST(DuoShineEncoder, IsMadeAtOnceForPyroWave) {
-  auto running = wish_of(800'000, 20, pyrowave::VIDEO_FORMAT);
-  EXPECT_EQ(renewal(running, wish_of(800'000, 5, pyrowave::VIDEO_FORMAT)), renewal_e::now);
-  EXPECT_EQ(renewal(running, running), renewal_e::keep);
+TEST(DuoShineEncoder, IsAskedForItsFirstPictureAgainAndGivenUpAfterASecond) {
+  using namespace std::chrono_literals;
+  const auto start = duoshine::first_picture_t::clock::time_point {} + 10s;
+  duoshine::first_picture_t first {start};
+  EXPECT_TRUE(first.ask(start));
+  EXPECT_FALSE(first.ask(start + 249ms));
+  EXPECT_TRUE(first.ask(start + 250ms));
+  EXPECT_FALSE(first.ask(start + 251ms));
+  EXPECT_FALSE(first.is_overdue(start + 999ms));
+  EXPECT_TRUE(first.is_overdue(start + 1s));
+}
+
+TEST(DuoShineEncoder, StaysWithAnotherLimitForPyroWave) {
+  const auto high = wish_of(800'000, 20, pyrowave::VIDEO_FORMAT);
+  const auto low = wish_of(200'000, 20, pyrowave::VIDEO_FORMAT);
+  EXPECT_EQ(renewal(high, low), renewal_e::retune);
+  EXPECT_EQ(renewal(low, high), renewal_e::retune);
+  EXPECT_EQ(renewal(high, wish_of(800'000, 5, pyrowave::VIDEO_FORMAT)), renewal_e::retune);
+  EXPECT_EQ(renewal(high, high), renewal_e::keep);
+  // Anything beside the bitrate still takes a new one
+  auto resized = low;
+  resized.width += 2;
+  EXPECT_EQ(renewal(high, resized), renewal_e::now);
+  auto slower = low;
+  slower.framerate = 60;
+  EXPECT_EQ(renewal(high, slower), renewal_e::now);
+  EXPECT_EQ(renewal(high, wish_of(200'000)), renewal_e::now);
+  EXPECT_EQ(renewal(wish_of(200'000), high), renewal_e::now);
+}
+
+TEST(DuoShineEncoder, PyroWaveUsesThePictureShareOfTheBitrate) {
+  // With 20% protection, stereo sound and overhead, 200 Mbps leaves 159,308 Kbps for the picture.
+  auto config = wish_of(200'000, 20, pyrowave::VIDEO_FORMAT);
+  EXPECT_EQ(pyrowave::frame_limit(config), 165'945U);
+  config.framerate = 60;
+  EXPECT_EQ(pyrowave::frame_limit(config), 331'891U);
+}
+
+TEST(DuoShineEncoder, PyroWaveKeepsItsFrameBoundsAcrossRateChanges) {
+  auto config = wish_of(500, 20, pyrowave::VIDEO_FORMAT);
+  config.framerate = 30;
+  config.largestFrame = (int) duoshine::largest_frame(1392);
+  EXPECT_EQ(pyrowave::frame_limit(config), 16'384U);
+  config.bitrate = 2'400'000;
+  EXPECT_EQ(pyrowave::frame_limit(config), duoshine::largest_frame(1392));
+  config.bitrate = 120'000;
+  EXPECT_EQ(pyrowave::frame_limit(config), 500'000U);
+  config.largestFrame = 0;
+  config.bitrate = 2'400'000;
+  EXPECT_EQ(pyrowave::frame_limit(config), 10'000'000U);
 }
 
 TEST(DuoShinePace, IsAsSunshineByCableOrUnsaid) {

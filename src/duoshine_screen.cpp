@@ -51,6 +51,7 @@ namespace duoshine::screen {
     std::mutex mutex;
     std::optional<screen_t> now;  // the device's screen, or nothing while it is the PC's own
     int brightness = 0;  // of the device's screen, in nits
+    bool owed = false;  // the PC's own screen, which Gamescope didn't take
     std::uint64_t turn = 0;  // goes up whenever a wait for giving the screen back is pointless
 
 #ifdef SUNSHINE_BUILD_GAMESCOPE
@@ -87,6 +88,8 @@ namespace duoshine::screen {
                             10s);
     }
 
+    void give_back_after(std::chrono::milliseconds wait);
+
     bool set(const screen_t &wanted) {
       if (now == wanted) {
         return true;
@@ -97,17 +100,23 @@ namespace duoshine::screen {
         return false;
       }
       now = wanted;
+      owed = false;
       BOOST_LOG(info) << "DuoShine: Gaming Mode is on the device's screen, "sv << wanted.width << 'x' << wanted.height << '@' << wanted.fps << (wanted.nits ? ", HDR up to "s + std::to_string(wanted.nits) + " nits" : ", SDR"s);
       return true;
     }
 
     void unset() {
-      if (now) {
+      if (now || owed) {
         now.reset();
         watch();
-        platf::gamescope_own_screen();
+        owed = !platf::gamescope_own_screen() && running();
         platf::streaming_will_stop();  // Steam and games get their own sizes back too
-        BOOST_LOG(info) << "DuoShine: Gaming Mode is on the PC's own screen again"sv;
+        if (owed) {
+          BOOST_LOG(warning) << "DuoShine: Gamescope didn't take the PC's own screen, so it is asked again soon"sv;
+          give_back_after(5s);
+        } else {
+          BOOST_LOG(info) << "DuoShine: Gaming Mode is on the PC's own screen again"sv;
+        }
       }
     }
 #else
@@ -185,7 +194,7 @@ namespace duoshine::screen {
 
   void over(std::chrono::seconds wait) {
     std::lock_guard lock {mutex};
-    if (now) {
+    if (now || owed) {
       give_back_after(wait);
     } else {
       platf::streaming_will_stop();

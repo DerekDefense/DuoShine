@@ -2,6 +2,13 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
+## 1.4.0-beta.14 (30 December 2026)
+
+- **Linux and SteamOS: VA-API encodes H.264, HEVC and AV1** where the graphics driver offers it, instead of Vulkan. On a Radeon, an HEVC encoder that Vulkan made in the middle of a game could stand still for ten seconds, and then Gaming Mode started anew and the TV came back. Vulkan is still used where VA-API isn't available, and can be chosen under *Configuration*, *Advanced*, *Force a Specific Encoder*. PyroWave isn't affected.
+- **Changing the codec:** a new encoder has to deliver a picture within a second, or another one is made. Until it does, DuoShine asks it for one four times a second, and doesn't tell DuoLight that the new codec is there.
+- **PyroWave takes another bitrate or loss protection without a new encoder,** from the next frame on.
+- **SteamOS:** a game only starts once Gamescope has the device's screen with its size and its refresh rate. Before, only the size was looked at, which says nothing when the TV has the same. If Gamescope doesn't take the TV back at the end, it is asked again.
+
 ## 1.4.0-beta.13 (30 December 2026)
 
 - **Back to the streaming of 1.4.0-beta.7.** The changes to live bitrate, packet spacing and codec changes from 1.4.0-beta.8 to beta.11 are taken out. *Dynamic Bitrate* in DuoLight 1.3.0-beta.10 to beta.13 no longer finds its counterpart here. What follows is new since beta.7.
