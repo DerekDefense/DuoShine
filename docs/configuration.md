@@ -2135,7 +2135,8 @@ editing the `conf` file in a text editor. Use the examples as reference.
     </tr>
     <tr>
         <td>vaapi</td>
-        <td>Use VA-API (AMD, Intel)</td>
+        <td>Use VA-API (AMD, Intel).
+            @note{On Linux this is tried before Vulkan, unless only Vulkan can do HEVC with HDR.}</td>
     </tr>
     <tr>
         <td>vulkan</td>
