@@ -3216,6 +3216,14 @@ namespace video {
       });
     }
 
+#if defined(SUNSHINE_BUILD_VULKAN) && (defined(__linux__) || defined(__FreeBSD__))
+    // duoshine: what VA-API can do depends on how the system's driver was built. HDR matters more than the order of the two.
+    if (chosen_encoder == &vaapi && config::video.encoder.empty() && !vaapi.hevc[encoder_t::DYNAMIC_RANGE] && validate_encoder(vulkan, false) && vulkan.hevc[encoder_t::DYNAMIC_RANGE]) {
+      BOOST_LOG(info) << "DuoShine: Vulkan can encode HEVC with HDR here and VA-API can't, so Vulkan is taken"sv;
+      chosen_encoder = &vulkan;
+    }
+#endif
+
     if (chosen_encoder == nullptr) {
       const auto output_name {display_device::map_output_name(config::video.output_name)};
       BOOST_LOG(fatal) << "Unable to find display or encoder during startup."sv;
