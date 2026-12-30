@@ -39,31 +39,14 @@ namespace duoshine {
     bool hdr;
   };
 
-  /// Called by the encoding thread after its first keyframe or a bitrate change in place.
+  /// Called by the encoding thread each time an encoder has been made for `channel`.
   void encoding_started(const void *channel, encoding_t encoding);
 
   /// Called when a session is over.
   void encoding_ended(const void *channel);
 
-  /// Ask a new encoder for a keyframe even if the previous one consumed the client's request.
-  /// Give slow encoders time to produce it before trying again.
-  struct first_picture_t {
-    using clock = std::chrono::steady_clock;
-    clock::time_point began;
-    clock::time_point next = began;
-
-    bool ask(clock::time_point now) {
-      if (now < next) {
-        return false;
-      }
-      next = now + std::chrono::milliseconds(250);
-      return true;
-    }
-
-    bool expired(clock::time_point now) const {
-      return now - began >= std::chrono::seconds(1);
-    }
-  };
+  /// Called when what a client asked for while playing can't be done, and the stream goes on with `now` instead.
+  void change_failed(void *channel, const video::config_t &now);
 
   /**
    * @brief Which codec a frame is in, in the byte that goes along with each frame once a client has changed it while playing.
@@ -80,7 +63,6 @@ namespace duoshine {
   /// Whether a running encoder can stay when a client wishes for other settings.
   enum class renewal_e {
     keep,  ///< it stays: what it makes is near enough
-    retune,  ///< change the running PyroWave encoder's frame budget before the next picture
     when_quiet,  ///< a new one, once no other wish has come for QUIET: a bitrate is often set in many small steps
     now,  ///< a new one at once
   };
@@ -90,8 +72,8 @@ namespace duoshine {
 
   /**
    * @brief Decides it. Making an encoder during a stream isn't free of risk with every graphics driver, so one stays while it
-   * makes no more than the bitrate now allowed, and at least 80% of it. PyroWave can take a new limit for every frame.
-   * @param running What the running encoder is using.
+   * makes no more than the bitrate now allowed, and at least 80% of it. PyroWave's are cheap to make.
+   * @param running What the running encoder was made with.
    * @param wanted What is wished for now.
    */
   renewal_e renewal(const video::config_t &running, const video::config_t &wanted);
@@ -102,36 +84,6 @@ namespace duoshine {
    * @param wireless The client is connected by radio. A long burst then fills a queue on the way, and the end of a frame is lost.
    */
   std::int64_t pace(int kilobits, bool wireless);
-
-  /// The three video frames at first, first + 3 and first + 6 will use a shorter interval
-  /// between packet batches. Both rates are upper bounds in whole Mbps.
-  struct probe_t {
-    std::uint32_t first;
-    int normal_mbps;
-    int faster_mbps;
-    int kilobits;
-  };
-
-  /// One stream, under its live settings lock. Only the paired client can ask for a sample.
-  class dispersion_t {
-  public:
-    using clock = std::chrono::steady_clock;
-
-    std::optional<probe_t> schedule(int requested, int kilobits, bool wireless, int fps, clock::time_point now);
-    /// Called once before sending each frame. True only on the three selected frames.
-    bool frame(std::uint32_t number, clock::time_point now);
-    /// Forget a sample when changing settings or routes, without lifting the rate limit.
-    void cancel();
-
-  private:
-    std::optional<std::uint32_t> last;
-    clock::time_point seen {};
-    clock::time_point next {};
-    std::optional<std::uint32_t> first;
-  };
-
-  /// A sample can get at most one normal batch ahead, even for a large keyframe.
-  std::chrono::nanoseconds batch_delay(std::size_t sent, std::size_t per_ms, std::size_t batch, bool tighter);
 
   /// A frame's packets come in at most this many blocks, each protected by itself.
   constexpr int MOST_BLOCKS = 4;

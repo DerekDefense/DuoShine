@@ -70,7 +70,6 @@ Good to know:
 - **If it fails,** SteamOS's own returns by itself, and the panel and `duoshine screen` show why. If the TV should stay dark the first time, switch the PC off by holding its power button. That brings SteamOS's own back too.
 - **To undo it,** use the switch in the panel or `duoshine screen off`. Nothing restarts. SteamOS's own Gamescope returns with the next start of Gaming Mode.
 - **The TV back right now,** without leaving on the device: `duoshine screen back`.
-- **A display connected to an iPad** can have its own picture and sound settings in DuoLight. Choose *Big display* and *Made for this device* to have SteamOS match that display. *Same as the TV* keeps the screen attached to the PC. The signal shown by a TV can differ from what a game draws. *Save a report* in the panel includes the size requested and the sizes seen by Steam and games.
 - **Steam's own resolution setting** lists only the usual 16:9 sizes, up to the largest that fits, and calls that one *Native*. It stands for your device's full size. A smaller one makes a demanding game faster and still fills your device's screen. A game that remembers a size of its own needs the new one chosen in its settings once.
 - Shortly after a start, turning it on waits until Steam has run for a minute, because SteamOS resets Steam after several very short sessions. The panel counts the seconds, and until then you can cancel.
 
@@ -122,16 +121,6 @@ A DuoLight that has these tests can ask DuoShine for two things, while no game i
 - **Test clips:** DuoShine encodes a few frames of a made-up picture with the codec, size, frame rate and bitrate the device asks for, and the device times how long it takes to decode them.
 
 Both are for paired devices only, and end as soon as a game is started.
-
-### Dynamic bitrate
-
-On Wi-Fi, a version of DuoLight with *Dynamic bitrate* can lower the bitrate while you play and raise it again when the connection improves. There is nothing to turn on in DuoShine. With PyroWave, the picture can lose some fine detail at a lower bitrate, but changing the bitrate keeps the same encoder running. Changing codecs still starts a new encoder.
-
-With DuoLight 1.3.0-beta.13 or later, your device can ask DuoShine to send the packets of three existing frames a little closer together. DuoLight compares how quickly these frames arrive with the frames around them. This gives it a way to check whether Wi-Fi has improved while keeping the same picture quality. It uses no extra video packets. The check is skipped on cable.
-
-### Changing codecs
-
-DuoShine asks the new encoder for a complete starting frame. If that fails, it tries the selected encoder again. DuoLight 1.3.0-beta.12 can also ask for a fresh frame and reconnect with the chosen codec if necessary. A format that the PC knows it cannot make is refused before changing the running stream.
 
 ## Switching from Sunshine
 

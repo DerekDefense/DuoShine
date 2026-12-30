@@ -47,8 +47,7 @@ namespace duoshine::screen {
     };
 
     std::mutex mutex;
-    std::optional<screen_t> now;  // only a screen that Gamescope confirmed
-    bool needs_restore = false;  // a partial switch can still leave the TV off
+    std::optional<screen_t> now;  // the device's screen, or nothing while it is the PC's own
     int brightness = 0;  // of the device's screen, in nits
     std::uint64_t turn = 0;  // goes up whenever a wait for giving the screen back is pointless
 
@@ -91,10 +90,8 @@ namespace duoshine::screen {
         return true;
       }
       watch();
-      needs_restore = true;
       if (!platf::gamescope_set_screen(wanted.width, wanted.height, wanted.fps, wanted.nits)) {
-        now.reset();
-        BOOST_LOG(warning) << "DuoShine: Gamescope didn't confirm the device's screen"sv;
+        BOOST_LOG(warning) << "DuoShine: Gamescope didn't take the device's screen, so it stays on the PC's own"sv;
         return false;
       }
       now = wanted;
@@ -103,14 +100,12 @@ namespace duoshine::screen {
     }
 
     void unset() {
-      if (needs_restore) {
+      if (now) {
         now.reset();
         watch();
-        needs_restore = !platf::gamescope_own_screen();
-        if (needs_restore) {
-          BOOST_LOG(warning) << "DuoShine: Gamescope didn't accept the return to the PC's own screen"sv;
-        }
+        platf::gamescope_own_screen();
         platf::streaming_will_stop();  // Steam and games get their own sizes back too
+        BOOST_LOG(info) << "DuoShine: Gaming Mode is on the PC's own screen again"sv;
       }
     }
 #else
@@ -169,7 +164,7 @@ namespace duoshine::screen {
     } else {
       unset();
     }
-    if (needs_restore) {
+    if (now) {
       give_back_after(LOST);  // in case the device never arrives
     }
   }
@@ -181,7 +176,7 @@ namespace duoshine::screen {
 
   void over(bool lost) {
     std::lock_guard lock {mutex};
-    if (needs_restore) {
+    if (now) {
       give_back_after(lost ? LOST : LEFT);
     } else {
       platf::streaming_will_stop();
@@ -211,7 +206,7 @@ namespace duoshine::screen {
     brightness = nits;
     if (!own) {
       unset();
-      return needs_restore ? "Gaming Mode didn't accept the PC's own screen." : "";
+      return {};
     }
     switch (state()) {
       case state_e::off:
@@ -221,7 +216,7 @@ namespace duoshine::screen {
       case state_e::impossible:
         return "This PC can't change its screen.";
       default:
-        return set({width, height, fps, nits}) ? "" : "Gaming Mode didn't confirm the device's screen.";
+        return set({width, height, fps, nits}) ? "" : "Gaming Mode didn't take the device's screen.";
     }
   }
 

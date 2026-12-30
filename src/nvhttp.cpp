@@ -1523,8 +1523,7 @@ namespace nvhttp {
     https_server.resource["^/cancel$"]["GET"] = cancel;
     auto duoshine_stream = [](resp_https_t response, req_https_t request) {
       SimpleWeb::CaseInsensitiveMultimap headers {{"Content-Type", "application/json"}};
-      // duoshine: only POST can request a change or a packet spacing trial.
-      response->write(duoshine::stream_request(request->remote_endpoint().address(), request->method == "POST" ? request->content.string() : ""), headers);
+      response->write(duoshine::stream_request(request->remote_endpoint().address(), request->content.string()), headers);
       response->close_connection_after_response = true;
     };
     // duoshine: the network test and the clips. A clip is answered later, from another thread.

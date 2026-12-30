@@ -13,7 +13,6 @@
 // local includes
 #include "audio.h"
 #include "crypto.h"
-#include "duoshine.h"  // duoshine: the packet spacing trial
 #include "video.h"
 
 namespace stream {
@@ -69,10 +68,11 @@ namespace stream {
     };
 
     live_t live(session_t &session);
-    std::optional<duoshine::probe_t> probe(session_t &session, int kilobits);
     void change(session_t &session, const live_t &wanted);
     /// What the encoder would be asked for.
     video::config_t wanted_config(session_t &session, const live_t &wanted);
+    /// The codec that was asked for didn't work out, and this is what is sent instead.
+    void went_back(session_t &session, const video::config_t &now);
     /// When it began, as a number that goes up.
     std::uint32_t number(session_t &session);
     bool goes_to(session_t &session, const boost::asio::ip::address &address);

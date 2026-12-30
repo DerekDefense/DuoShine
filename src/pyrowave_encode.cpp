@@ -39,12 +39,6 @@
 using namespace std::literals;
 
 namespace pyrowave {
-  std::size_t frame_limit(const video::config_t &config) {
-    auto limit = std::max<std::size_t>(16384, (std::size_t) config.bitrate * 125 / std::max(config.framerate, 1));
-    // At a high bitrate and few frames a second, the packets may hold less than this.
-    return config.largestFrame > 0 ? std::min(limit, (std::size_t) config.largestFrame) : limit;
-  }
-
   namespace {
     /// The functions used, found by name in the library.
     struct library_t {
@@ -153,7 +147,11 @@ namespace pyrowave {
         full_colour = config.chromaSamplingType == 1;
         width = std::max(2, (int) std::lround(source.width * fit) & ~1);
         height = std::max(2, (int) std::lround(source.height * fit) & ~1);
-        set_bitrate(config);
+        limit = std::max<size_t>(16384, (size_t) config.bitrate * 1000 / 8 / std::max(config.framerate, 1));
+        // A high bitrate at few frames a second asks for more than the packets of one frame can carry
+        if (config.largestFrame > 0) {
+          limit = std::min(limit, (size_t) config.largestFrame);
+        }
 
         pyrowave_encoder_create_info request {};
         request.device = gpu->device;
@@ -192,10 +190,6 @@ namespace pyrowave {
       void request_normal_frame() override {}
 
       void invalidate_ref_frames(int64_t, int64_t) override {}
-
-      void set_bitrate(const video::config_t &config) override {
-        limit = frame_limit(config);
-      }
 
       bool encode(std::vector<uint8_t> &frame) override {
         pyrowave_rate_control rate {limit};

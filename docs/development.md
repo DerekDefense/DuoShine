@@ -9,7 +9,7 @@ Every change to Sunshine's own files is marked `duoshine` in a comment. `git dif
 | Path | Contents |
 | --- | --- |
 | `src/duoshine.*` | the interface for clients: `/serverinfo` contains `<DuoShine>1</DuoShine>`, and on the port for paired devices, `GET /duoshine/background?appid=` hands over the wide picture behind a game, and `GET` and `POST /duoshine/stream` read and change the running stream (`width`, `height`, `fps`, `kilobits`, `protection`, `screen`, `peak`, `wireless`, and `codec` together with `bits`, `fullColour` and `hdr`). `can` lists what may be changed, and `refused` says what couldn't be done and why. `session` is the ping text that the client got for its picture, and finds the stream whatever address the client has now. With `"move": true`, picture and sound go for ten seconds to wherever this ping comes from at the address of the request: the client has changed its network. With `"wireless": true`, here or as `duoWireless=1` at `/launch` and `/resume`, each frame is sent more slowly (`duoshine::pace()`; `pace` in `can`). Once a client has changed the codec, the last two bytes of each frame's header say which one the frame is in (`duoshine::mark()`), so that its decoder can follow. `/api/duoshine` on the settings port gives the same to the panel and the command |
-| `src/video.cpp`, `src/stream.cpp` | a running stream accepts a new configuration. A change of bitrate or loss protection alone updates PyroWave's byte limit between frames. Other encoders stay while they use 80% to 100% of the new picture bitrate (`duoshine::renewal()`). Packet pacing follows the requested total bitrate. Changes of codec replace the encoder and, if needed, restart capture. Frame numbers continue across these changes |
+| `src/video.cpp`, `src/stream.cpp` | a running stream accepts a new configuration. Only the encoder is replaced, and the capture if needed. For the protection or the bitrate alone, it stays while it makes no more than is now allowed and at least 80% of it (`duoshine::renewal()`). Frame numbers continue, so the client sees no loss |
 | `src/pyrowave_encode.*`, `third-party/pyrowave` | PyroWave, video format 100. A frame is 8 bytes (width, height, HDR, 0; 16 bits each, little-endian) followed by one PyroWave packet |
 | `src/platform/linux/gamescopegrab.cpp` | capture of Gaming Mode. Gamescope offers its output, not larger than requested, so DuoShine requests the size at which the game has exactly the right size, and crops the rest |
 | `src/duoshine_screen.*` | the screen made for the device: taken before a game starts or is joined, and given back when the last client left. `<DuoScreen>` in `/serverinfo` says whether it can be had (`ready`), needs a restart of Gaming Mode (`restart`) or isn't allowed (`off`). `/launch` and `/resume` take `duoScreen=own` or `tv` and `duoPeak=`, the brightness of the client's screen in nits. `POST /duoshine/stream` takes both as `screen` and `peak` |
@@ -22,14 +22,6 @@ Every change to Sunshine's own files is marked `duoshine` in a comment. `git dif
 | `windows/` | the virtual display on Windows |
 | `scripts/duoshine/` | building and testing. The workflows only call these scripts. `make_icon.py` draws the icon in every form |
 | `SUNSHINE.json` | the Sunshine version DuoShine is based on, and the security fixes brought over since |
-
-After a missed reply, a paired client can read `GET /duoshine/stream` again. `stream.kilobits` gives the accepted total bitrate in Kbps, even while the encoder catches up. The optional `stream.paceMbps` gives the sender's packet pacing limit within a frame in whole Mbps. The network may deliver packets more slowly.
-
-When `can` includes `dispersion`, a paired device on Wi-Fi can replace a status poll with `POST /duoshine/stream` containing just `session` and `probeKbps`. The latter must match the current total target in Kbps. If scheduled, the reply includes a top-level `probe` with `first`, `normalMbps`, `fasterMbps` and `kilobits`. A missing probe means there is no measurement to use. The request cannot change settings or move a session.
-
-For video frame numbers `first`, `first + 3` and `first + 6`, the sender shortens the gaps between packet batches by up to one fifth. It can get at most one batch ahead. Packet counts, protection, batch sizes and the normal start time of the following frame stay unchanged. A trial expires after one second and a session must wait two seconds between requests. A change of settings or network cancels the trial. A faster arrival is evidence for trying a small increase. The measurement alone gives no guarantee of sustained throughput. The native tests are in `DuoShinePace`.
-
-On a live codec change, `stream.codec` describes the most recent encoder to queue a keyframe. The device still has to receive and decode it. The replacement requests its own keyframe, asks again after 250 ms without one and retries the encoder if no keyframe comes out within a second. A runtime failure keeps the requested settings for the next attempt. A newer choice takes precedence. After repeated failures the stream ends so the client can reconnect. When `refused.codec` says the format is unsupported, none of that request's picture settings are applied.
 
 ## Test coverage
 
@@ -78,7 +70,7 @@ On a live codec change, `stream.codec` describes the most recent encoder to queu
 | --- | --- |
 | *SteamOS* | builds the package and the patched Gamescope, runs all tests, and records the network traffic. It fails if DuoShine contacts anything but the client and the local network's discovery |
 | *Windows* | builds, installs and uninstalls |
-| *Release* | runs both, then prepares a release as a draft. Started by hand. For a prerelease, *quick* runs the SteamOS install and update trial. Select *screen* as well to check display switching and restoration |
+| *Release* | runs both, then prepares a release as a draft. Started by hand. For a prerelease, *quick* leaves out all trials except installing and updating on SteamOS |
 | *Published* | installs, updates and uninstalls the published release as described in the README, and verifies its signatures. Runs after every release |
 | *Sunshine* | compares `SUNSHINE.json` with Sunshine's security advisories every day, and opens an issue if a fix is missing |
 
@@ -89,7 +81,7 @@ Pushing to `main` doesn't change what users install. Actions are pinned to commi
 1. Update [CHANGELOG.md](../CHANGELOG.md).
 2. Run *Actions, Release* on `main`, with the new number and a short summary. A number such as `1.0.1-beta.1` makes a prerelease.
 
-The workflow builds everything from scratch and runs all tests. For a prerelease that changes little, *quick* checks installing and updating. With *screen* it also checks the virtual screen, 4K at 120 Hz, a lower game resolution and return to the original display. It writes the version and checksum into `steamos/install.sh`, lists all files in `checksums.txt`, has GitHub attest them, and puts them into a draft that only the repository's owner sees. The filled-in installer also gets a commit of its own with the version's tag, because DuoShine 1.1.0 and older look for it there.
+The workflow builds everything from scratch and runs all tests. For a prerelease that changes little, *quick* runs only the one for installing and updating. It writes the version and checksum into `steamos/install.sh`, lists all files in `checksums.txt`, has GitHub attest them, and puts them into a draft that only the repository's owner sees. The filled-in installer also gets a commit of its own with the version's tag, because DuoShine 1.1.0 and older look for it there.
 
 3. Open [DuoSign](https://github.com/DerekDefense/DuoLoader/blob/main/docs/development.md#publishing-a-release), which is part of DuoLoader, on the Mac that has the key. It shows the draft. Enter the release code, which is the beginning of the commit that was meant to be released, such as `1a2b3c4`. DuoSign checks GitHub's proof that every file was built from that commit. Then **Sign and Publish** signs `checksums.txt` and publishes the draft.
 
