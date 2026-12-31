@@ -2137,6 +2137,14 @@ namespace video {
       }
     }
 
+    // duoshine
+    duoshine::took_t took_all;
+    auto say_how_long = util::fail_guard([&took_all, &running] {
+      if (took_all.pictures) {
+        BOOST_LOG(info) << "DuoShine: "sv << running.encoder << " at "sv << running.config.bitrate << " kbps: "sv << took_all.words();
+      }
+    });
+
     // duoshine: an encoder that replaces another one has to show soon that it works
     const bool replaces = first_frame > 1;
     duoshine::first_picture_t first {std::chrono::steady_clock::now()};
@@ -2197,6 +2205,10 @@ namespace video {
       if (encode(frame_nr++, *session, packets, channel_data, frame_timestamp)) {
         BOOST_LOG(error) << "Could not encode video packet"sv;
         return false;
+      }
+
+      if (frame_timestamp && proved) {  // duoshine
+        took_all.add(std::chrono::steady_clock::now() - *frame_timestamp, 1000.0 / config.framerate);
       }
 
       // duoshine: an encoder that could be opened may still never give a picture. Only one that did is what the stream is said to be.

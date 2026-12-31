@@ -46,6 +46,9 @@ extern "C" {
 #include "src/platform/common.h"
 #include "src/utility.h"
 #include "src/video.h"
+#ifdef SUNSHINE_BUILD_VULKAN
+  #include "vulkan_encode.h"
+#endif
 
 using namespace std::literals;
 
@@ -364,6 +367,7 @@ namespace va {
         }
       }
 
+      planes = {sds[0], sds[1]};  // duoshine
       auto nv12_opt = egl::import_target(display.get(), std::move(fds), sds[0], sds[1]);
       if (!nv12_opt) {
         return -1;
@@ -398,6 +402,9 @@ namespace va {
     egl::sws_t sws;
     egl::nv12_t nv12;
 
+    // duoshine: the encoder's picture. The files are open for as long as nv12 is there.
+    std::array<egl::surface_descriptor_t, 2> planes;
+
     int width;
     int height;
   };
@@ -416,6 +423,28 @@ namespace va {
   public:
     int convert(platf::img_t &img) override {
       auto &descriptor = (egl::img_descriptor_t &) img;
+
+#ifdef SUNSHINE_BUILD_VULKAN
+      // duoshine: beside the game where that is possible. OpenGL below waits behind a demanding one, for longer than the encoder needs.
+      if (descriptor.sequence > 0 && may_go_beside) {
+        if (!beside) {
+          auto began = std::chrono::steady_clock::now();
+          gl::ctx.Finish();  // what OpenGL has drawn onto the encoder's picture so far mustn't come after the first real one
+          beside = vk::make_converter(width, height, offset_x, offset_y, planes, frame->width, frame->height, ((AVHWFramesContext *) frame->hw_frames_ctx->data)->sw_format == AV_PIX_FMT_P010, colorspace);
+          BOOST_LOG(info) << "DuoShine: pictures are converted "sv << (beside ? "by Vulkan, beside the game"sv : "by OpenGL, behind the game"sv) << ". Ready after "sv
+                          << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count() << " ms"sv;
+        }
+        auto result = beside ? beside->onto_target(img) : vk::converter_t::result_e::failed;
+        if (result != vk::converter_t::result_e::failed) {
+          return result == vk::converter_t::result_e::done ? 0 : -1;
+        }
+        if (beside) {
+          BOOST_LOG(warning) << "DuoShine: Vulkan couldn't convert a picture, so OpenGL does it from now on"sv;
+        }
+        may_go_beside = false;
+        beside.reset();
+      }
+#endif
 
       if (descriptor.sequence == 0) {
         // For dummy images, use a blank RGB texture instead of importing a DMA-BUF
@@ -437,6 +466,11 @@ namespace va {
       sws.load_vram(descriptor, offset_x, offset_y, rgb->tex[0]);
 
       sws.convert(nv12->buf);
+#ifdef SUNSHINE_BUILD_VULKAN
+      if (beside) {
+        gl::ctx.Finish();  // duoshine: Vulkan writes the next one, and wouldn't wait for this
+      }
+#endif
       return 0;
     }
 
@@ -458,6 +492,12 @@ namespace va {
 
     int offset_x;
     int offset_y;
+
+#ifdef SUNSHINE_BUILD_VULKAN
+    // duoshine
+    std::unique_ptr<vk::converter_t> beside;
+    bool may_go_beside = true;
+#endif
   };
 
   /**

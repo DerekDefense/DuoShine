@@ -2,6 +2,13 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
+## 1.4.0-beta.15 (31 December 2026)
+
+- Fixed: **more delay with H.264, HEVC and AV1 since beta.14, when a game keeps the graphics card busy.** Before VA-API encodes a picture, its colours have to be converted, and OpenGL did that behind the game's own work. Vulkan now does it beside the game, straight into the picture that VA-API encodes. The encoder is still VA-API's. Where Vulkan can't do it, OpenGL still does. PyroWave isn't affected. If you chose *Vulkan* under *Force a Specific Encoder* because of this, set it back to *Autodetect*.
+- Fixed: the Vulkan encoder stretched a picture whose shape differs from the device's. It now has black bars, as with the others.
+- The log says how pictures are converted, and how long they took on the PC with each encoder.
+- **SteamOS:** a report has what the system said about the graphics card, such as a reset.
+
 ## 1.4.0-beta.14 (30 December 2026)
 
 - **Linux and SteamOS: VA-API encodes H.264, HEVC and AV1** where the graphics driver offers it, instead of Vulkan. On a Radeon, an HEVC encoder that Vulkan made in the middle of a game could stand still for ten seconds, and then Gaming Mode started anew and the TV came back. Vulkan is still used where VA-API isn't available or can't do HDR, and can be chosen under *Configuration*, *Advanced*, *Force a Specific Encoder*. PyroWave isn't affected.

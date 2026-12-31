@@ -190,3 +190,13 @@ TEST(DuoShineScreen, WaitsForADeviceThatOnlyStartsOver) {
   using namespace std::chrono_literals;
   EXPECT_EQ(duoshine::screen::kept_for(false, true, false), 20s);
 }
+
+TEST(DuoShineTook, SaysHowLongPicturesTook) {
+  using namespace std::chrono_literals;
+  duoshine::took_t took;
+  EXPECT_EQ(took.words(), "0 pictures, 0.0 ms each, 0.0 at most, 0 too slow");
+  took.add(2ms, 8.3);
+  took.add(3ms, 8.3);
+  took.add(10ms, 8.3);
+  EXPECT_EQ(took.words(), "3 pictures, 5.0 ms each, 10.0 at most, 1 too slow");
+}

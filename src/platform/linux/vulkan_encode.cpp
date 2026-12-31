@@ -3,7 +3,10 @@
  * @brief Vulkan-native encoder: DMA-BUF -> Vulkan compute (RGB->YUV) -> Vulkan Video encode.
  *        No EGL/GL dependency — all GPU work stays in a single Vulkan queue.
  */
+#include <algorithm>
 #include <array>
+#include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <drm_fourcc.h>
 #include <sys/stat.h>
@@ -24,6 +27,7 @@ extern "C" {
 #include "graphics.h"
 #include "src/config.h"
 #include "src/logging.h"
+#include "src/utility.h"
 #include "src/video_colorspace.h"
 #include "vulkan_encode.h"
 
@@ -117,6 +121,9 @@ namespace vk {
     std::array<int32_t, 2> cursor_pos;
     std::array<int32_t, 2> cursor_size;
     int32_t y_invert;
+    int32_t unused = 0;  // duoshine: the next one begins at a multiple of 8 in the shader
+    std::array<int32_t, 2> dst_offset;
+    std::array<int32_t, 2> dst_whole;
   };
 
 // Helper to check VkResult
@@ -174,11 +181,15 @@ namespace vk {
       }
 
       auto *frames_ctx = (AVHWFramesContext *) hw_frames_ctx_buf->data;
-      auto *dev_ctx = (AVHWDeviceContext *) frames_ctx->device_ref->data;
+      return set_device((AVHWDeviceContext *) frames_ctx->device_ref->data, frames_ctx->sw_format == AV_PIX_FMT_P010);  // duoshine
+    }
+
+    // duoshine: everything that doesn't depend on where the converted picture goes
+    int set_device(AVHWDeviceContext *dev_ctx, bool ten_bits) {
       vk_dev.ctx = (AVVulkanDeviceContext *) dev_ctx->hwctx;
       vk_dev.dev = vk_dev.ctx->act_dev;
       vk_dev.phys_dev = vk_dev.ctx->phys_dev;
-      is_10bit = (frames_ctx->sw_format == AV_PIX_FMT_P010);
+      is_10bit = ten_bits;
 
       {
         VkPhysicalDeviceProperties p;
@@ -240,7 +251,7 @@ namespace vk {
       auto &descriptor = (egl::img_descriptor_t &) img;
 
       // Get encoder target frame
-      if (!frame->buf[0]) {
+      if (!frame->buf[0] && !outside[0].image) {  // duoshine
         if (av_hwframe_get_buffer(hw_frames_ctx, frame, 0) < 0) {
           BOOST_LOG(error) << "Failed to get Vulkan frame"sv;
           return -1;
@@ -295,13 +306,16 @@ namespace vk {
       push.src_offset[1] = offset_y;
       push.src_size[0] = width;
       push.src_size[1] = height;
-      push.dst_size[0] = frame->width;
-      push.dst_size[1] = frame->height;
+      // duoshine: with its own shape, and black around it, as OpenGL does it
+      auto fit = std::min((float) frame->width / width, (float) frame->height / height);
+      push.dst_whole = {frame->width, frame->height};
+      push.dst_size = {std::min(frame->width, ((int) std::lround(width * fit) + 1) & ~1), std::min(frame->height, ((int) std::lround(height * fit) + 1) & ~1)};
+      push.dst_offset = {((frame->width - push.dst_size[0]) / 2) & ~1, ((frame->height - push.dst_size[1]) / 2) & ~1};
       push.y_invert = descriptor.y_invert ? 1 : 0;
 
       if (descriptor.data) {
-        float scale_x = (float) frame->width / width;
-        float scale_y = (float) frame->height / height;
+        float scale_x = (float) push.dst_size[0] / width;
+        float scale_y = (float) push.dst_size[1] / height;
         push.cursor_pos[0] = (int32_t) ((descriptor.x - offset_x) * scale_x);
         push.cursor_pos[1] = (int32_t) ((descriptor.y - offset_y) * scale_y);
         push.cursor_size[0] = (int32_t) (descriptor.width * scale_x);
@@ -314,7 +328,7 @@ namespace vk {
       return dispatch_compute();
     }
 
-  private:
+  protected:  // duoshine: va_target_t goes on from here
     bool create_compute_pipeline() {
       // Shader module
       VkShaderModuleCreateInfo shader_ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
@@ -776,6 +790,18 @@ namespace vk {
       uint32_t gy = (frame->height + 15) / 16;
       vkCmdDispatch(cmd_buf, gx, gy, 1);
 
+      // duoshine: another driver reads the picture next
+      if (fence) {
+        for (auto &barrier : dst_barriers) {
+          barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+          barrier.dstAccessMask = 0;
+          barrier.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
+          barrier.srcQueueFamilyIndex = vk_dev.compute_qf;
+          barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL;
+        }
+        vkCmdPipelineBarrier(cmd_buf, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, num_dst_barriers, dst_barriers.data());
+      }
+
       VK_CHECK(vkEndCommandBuffer(cmd_buf));
 
       // Submit with timeline semaphore signaling for FFmpeg
@@ -813,7 +839,7 @@ namespace vk {
       submit.signalSemaphoreCount = sem_count;
       submit.pSignalSemaphores = signal_sems.data();
 
-      auto res = vkQueueSubmit(vk_dev.compute_queue, 1, &submit, VK_NULL_HANDLE);
+      auto res = vkQueueSubmit(vk_dev.compute_queue, 1, &submit, fence);  // duoshine: a fence only where one is waited for
 
       if (res != VK_SUCCESS) {
         BOOST_LOG(error) << "vkQueueSubmit failed: " << res;
@@ -827,7 +853,7 @@ namespace vk {
         vk_frame->queue_family[i] = vk_dev.compute_qf;
       }
 
-      target.initialized = true;
+      target.initialized = !fence;  // duoshine: what another driver has had is taken as new each time, as all of it is written again
 
       return 0;
     }
@@ -894,6 +920,12 @@ namespace vk {
       if (target.uv_view) {
         vkDestroyImageView(vk_dev.dev, target.uv_view, nullptr);
       }
+      // duoshine
+      for (auto &plane : outside) {
+        vkDestroyImage(vk_dev.dev, plane.image, nullptr);
+        vkFreeMemory(vk_dev.dev, plane.mem, nullptr);
+      }
+      vkDestroyFence(vk_dev.dev, fence, nullptr);
       destroy_cursor_image();
       if (cmd.pool) {
         vkDestroyCommandPool(vk_dev.dev, cmd.pool, nullptr);
@@ -991,6 +1023,10 @@ namespace vk {
 
     target_state_t target = {};
 
+    // duoshine: where the converted picture goes when it isn't one of FFmpeg's, and what tells that it is finished
+    std::array<src_image_t, 2> outside = {};
+    VkFence fence = VK_NULL_HANDLE;
+
     bool descriptors_dirty = false;
 
     // Cursor image
@@ -1006,6 +1042,164 @@ namespace vk {
     // Push constants (color matrix)
     PushConstants push = {};
   };
+
+  /**
+   * duoshine: converts into the picture that a VA-API encoder reads. The work is done on a queue for computing, beside the game.
+   * OpenGL has only the queue for drawing, where it waits behind whatever a demanding game has queued up.
+   */
+  class va_target_t: public vk_vram_t, public converter_t {
+  public:
+    ~va_target_t() override {
+      av_frame_free(&own_frame);
+    }
+
+    bool init(const std::array<egl::surface_descriptor_t, 2> &planes, int out_width, int out_height, bool ten_bits, const video::sunshine_colorspace_t &colors) {
+      // Only on the graphics card that encodes. Another one, or the processor, would be slower than OpenGL.
+      if (auto render_path = platf::resolve_render_device(); render_path[0] == '/' && find_vulkan_index_for_render_node(render_path.c_str()).empty()) {
+        return false;
+      }
+      if (create_vulkan_hwdevice(&hw_frames_ctx) < 0 || set_device((AVHWDeviceContext *) hw_frames_ctx->data, ten_bits)) {  // the base class lets go of it
+        return false;
+      }
+      for (int i = 0; i < 2; ++i) {
+        if (!import_plane(planes[i], outside[i])) {
+          return false;
+        }
+        picture.img[i] = outside[i].image;
+      }
+
+      VkFenceCreateInfo fence_ci = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+      VK_CHECK_BOOL(vkCreateFence(vk_dev.dev, &fence_ci, nullptr, &fence));
+
+      own_frame = av_frame_alloc();
+      if (!own_frame) {
+        return false;
+      }
+      own_frame->width = out_width;
+      own_frame->height = out_height;
+      own_frame->data[0] = (uint8_t *) &picture;
+      frame = own_frame;
+
+      colorspace = colors;
+      apply_colorspace();
+      return true;
+    }
+
+    result_e onto_target(platf::img_t &img) override {
+      if (convert(img)) {
+        return result_e::failed;
+      }
+      // Nothing may change what the graphics card still reads, and the encoder's driver knows nothing of this queue. So it ends here,
+      // which costs no time: the next step would have to wait for it anyway.
+      auto res = vkWaitForFences(vk_dev.dev, 1, &fence, VK_TRUE, std::chrono::nanoseconds(3s).count());
+      if (res != VK_SUCCESS || vkResetFences(vk_dev.dev, 1, &fence) != VK_SUCCESS) {
+        BOOST_LOG(error) << "DuoShine: the graphics card didn't finish converting a picture: "sv << res;
+        return result_e::stuck;
+      }
+      return result_e::done;
+    }
+
+  private:
+    bool import_plane(const egl::surface_descriptor_t &sd, src_image_t &plane) {
+      VkFormat format;
+      switch (sd.fourcc) {
+        case DRM_FORMAT_R8:
+          format = VK_FORMAT_R8_UNORM;
+          break;
+        case DRM_FORMAT_GR88:
+          format = VK_FORMAT_R8G8_UNORM;
+          break;
+        case DRM_FORMAT_R16:
+          format = VK_FORMAT_R16_UNORM;
+          break;
+        case DRM_FORMAT_GR1616:
+          format = VK_FORMAT_R16G16_UNORM;
+          break;
+        default:
+          BOOST_LOG(warning) << "DuoShine: the encoder's picture has a format that Vulkan isn't asked for: 0x"sv << util::hex(sd.fourcc).to_string_view();
+          return false;
+      }
+
+      // How its memory is laid out has to be known, and this device has to be able to write to it.
+      VkPhysicalDeviceImageDrmFormatModifierInfoEXT modifier_info = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_DRM_FORMAT_MODIFIER_INFO_EXT};
+      modifier_info.drmFormatModifier = sd.modifier;
+      modifier_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+      VkPhysicalDeviceExternalImageFormatInfo external_info = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO, &modifier_info};
+      external_info.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
+      VkPhysicalDeviceImageFormatInfo2 wanted = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2, &external_info};
+      wanted.format = format;
+      wanted.type = VK_IMAGE_TYPE_2D;
+      wanted.tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT;
+      wanted.usage = VK_IMAGE_USAGE_STORAGE_BIT;
+      VkExternalImageFormatProperties external_props = {VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES};
+      VkImageFormatProperties2 props = {VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2, &external_props};
+      auto res = sd.modifier == DRM_FORMAT_MOD_INVALID ? VK_ERROR_FORMAT_NOT_SUPPORTED : vkGetPhysicalDeviceImageFormatProperties2(vk_dev.phys_dev, &wanted, &props);
+      if (res != VK_SUCCESS || !(external_props.externalMemoryProperties.externalMemoryFeatures & VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT) || query_modifier_plane_count(format, sd.modifier) != 1) {
+        BOOST_LOG(warning) << "DuoShine: Vulkan can't write to the encoder's picture: "sv << res << ", format "sv << format << ", modifier 0x"sv << util::hex(sd.modifier).to_string_view();
+        return false;
+      }
+
+      VkSubresourceLayout layout = {};
+      layout.offset = sd.offsets[0];
+      layout.rowPitch = sd.pitches[0];
+      VkImageDrmFormatModifierExplicitCreateInfoEXT drm_ci = {VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT};
+      drm_ci.drmFormatModifier = sd.modifier;
+      drm_ci.drmFormatModifierPlaneCount = 1;
+      drm_ci.pPlaneLayouts = &layout;
+      VkExternalMemoryImageCreateInfo external_ci = {VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO, &drm_ci};
+      external_ci.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
+      VkImageCreateInfo img_ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, &external_ci};
+      img_ci.imageType = VK_IMAGE_TYPE_2D;
+      img_ci.format = format;
+      img_ci.extent = {(uint32_t) sd.width, (uint32_t) sd.height, 1};
+      img_ci.mipLevels = 1;
+      img_ci.arrayLayers = 1;
+      img_ci.samples = VK_SAMPLE_COUNT_1_BIT;
+      img_ci.tiling = wanted.tiling;
+      img_ci.usage = wanted.usage;
+      img_ci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+      VK_CHECK_BOOL(vkCreateImage(vk_dev.dev, &img_ci, nullptr, &plane.image));
+
+      auto fd = dup(sd.fds[0]);
+      if (fd < 0) {
+        return false;
+      }
+      VkMemoryFdPropertiesKHR fd_props = {VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR};
+      if (vk_dev.getMemoryFdProperties) {
+        vk_dev.getMemoryFdProperties(vk_dev.dev, VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT, fd, &fd_props);
+      }
+      VkMemoryRequirements needs;
+      vkGetImageMemoryRequirements(vk_dev.dev, plane.image, &needs);
+      VkMemoryDedicatedAllocateInfo dedicated = {VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO};
+      dedicated.image = plane.image;
+      VkImportMemoryFdInfoKHR import_fd = {VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR, &dedicated};
+      import_fd.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
+      import_fd.fd = fd;
+      VkMemoryAllocateInfo alloc = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, &import_fd};
+      alloc.allocationSize = needs.size;
+      alloc.memoryTypeIndex = find_memory_type(fd_props.memoryTypeBits ? fd_props.memoryTypeBits & needs.memoryTypeBits : needs.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+      res = vkAllocateMemory(vk_dev.dev, &alloc, nullptr, &plane.mem);
+      if (res != VK_SUCCESS) {
+        close(fd);  // otherwise it is Vulkan's now
+        plane.mem = VK_NULL_HANDLE;
+        BOOST_LOG(warning) << "DuoShine: Vulkan can't take the memory of the encoder's picture: "sv << res;
+        return false;
+      }
+      VK_CHECK_BOOL(vkBindImageMemory(vk_dev.dev, plane.image, plane.mem, 0));
+      return true;
+    }
+
+    AVVkFrame picture = {};
+    AVFrame *own_frame = nullptr;
+  };
+
+  std::unique_ptr<converter_t> make_converter(int width, int height, int offset_x, int offset_y, const std::array<egl::surface_descriptor_t, 2> &planes, int out_width, int out_height, bool ten_bits, const video::sunshine_colorspace_t &colorspace) {
+    auto converter = std::make_unique<va_target_t>();
+    if (converter->vk_vram_t::init(width, height, offset_x, offset_y) || !converter->init(planes, out_width, out_height, ten_bits, colorspace)) {
+      return nullptr;
+    }
+    return converter;
+  }
 
   // Free functions
 

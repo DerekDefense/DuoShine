@@ -6,7 +6,14 @@
 
 #include "src/platform/common.h"
 
+#include <array>
+#include <memory>
+
 extern "C" struct AVBufferRef;
+
+namespace egl {
+  struct surface_descriptor_t;
+}
 
 namespace vk {
 
@@ -32,5 +39,25 @@ namespace vk {
    * @brief Check if FFmpeg Vulkan Video encoding is available.
    */
   bool validate();
+
+  /// duoshine: converts captured pictures into one that another encoder reads, on a queue of the graphics card beside the game's.
+  class converter_t {
+  public:
+    enum class result_e {
+      done,  ///< the picture is there, and the encoder may read it
+      failed,  ///< not this way. Nothing is on its way any more
+      stuck,  ///< the graphics card didn't finish
+    };
+
+    virtual ~converter_t() = default;
+    virtual result_e onto_target(platf::img_t &img) = 0;
+  };
+
+  /**
+   * @brief duoshine: makes one.
+   * @param planes The brightness and the colours of the encoder's picture, each with one plane. Their files stay the caller's.
+   * @return Nothing if Vulkan can't write to it here.
+   */
+  std::unique_ptr<converter_t> make_converter(int width, int height, int offset_x, int offset_y, const std::array<egl::surface_descriptor_t, 2> &planes, int out_width, int out_height, bool ten_bits, const video::sunshine_colorspace_t &colorspace);
 
 }  // namespace vk

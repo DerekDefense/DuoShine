@@ -155,6 +155,8 @@ report) # for whoever has to find out what went wrong. The panel has a button fo
 		printf "%s\n" "" "The screen for your device" "==========================" "$(bash "$HERE/bin/duoshine-screen")"
 		[[ ! -s $CONFIG/own-screen.txt ]] || { say "" "The last time it was switched off by itself"; filter <"$CONFIG/own-screen.txt"; }
 		printf "%s\n" "" "Gaming Mode" "==========="; journalctl --user --since -12h -u gamescope-session.service -u gamescope-session.target -n 1200 --no-pager -o short 2>/dev/null | filter
+		# Whether the graphics card stood still and was reset is only known to the kernel.
+		printf "%s\n" "" "The graphics card" "================="; journalctl -k --since -12h -g 'amdgpu|nvidia|i915|NVRM' --no-pager -o short 2>/dev/null | tail -n 150 | filter
 		printf "%s\n" "" "DuoShine" "========"; bash "$0" log 800
 	} >"$where/DuoShine report.txt" 2>&1
 	say "DuoShine report.txt is $([[ $where == */Desktop ]] && echo "on the desktop" || echo "in $where"), without names and addresses." ;;

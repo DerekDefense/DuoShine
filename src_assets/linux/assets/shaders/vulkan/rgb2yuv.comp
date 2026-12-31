@@ -19,6 +19,8 @@ layout(push_constant) uniform PushConstants {
   ivec2 cursor_pos;
   ivec2 cursor_size;  // w=0 means no cursor
   int y_invert;
+  ivec2 dst_offset;  // duoshine: where the picture begins, when it is smaller than the target. Around it is black
+  ivec2 dst_whole;
 } pc;
 
 vec3 blend_cursor(vec3 rgb, ivec2 pos) {
@@ -31,9 +33,17 @@ vec3 blend_cursor(vec3 rgb, ivec2 pos) {
 }
 
 void main() {
-  ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
-  if (pos.x >= pc.dst_size.x || pos.y >= pc.dst_size.y)
+  ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+  if (at.x >= pc.dst_whole.x || at.y >= pc.dst_whole.y)
     return;
+
+  ivec2 pos = at - pc.dst_offset;
+  if (pos.x < 0 || pos.y < 0 || pos.x >= pc.dst_size.x || pos.y >= pc.dst_size.y) {
+    imageStore(y_out, at, vec4(pc.color_vec_y.w * pc.range_y.x + pc.range_y.y, 0, 0, 0));
+    if ((at.x & 1) == 0 && (at.y & 1) == 0)
+      imageStore(uv_out, at >> 1, vec4(vec2(pc.color_vec_u.w, pc.color_vec_v.w) * pc.range_uv.x + pc.range_uv.y, 0, 0));
+    return;
+  }
 
   vec2 inv_tex = 1.0 / vec2(textureSize(rgb_in, 0));
   vec2 scale = vec2(pc.src_size) / vec2(pc.dst_size);
@@ -48,7 +58,7 @@ void main() {
 
   // Y plane
   float y = dot(pc.color_vec_y.xyz, rgb) + pc.color_vec_y.w;
-  imageStore(y_out, pos, vec4(y * pc.range_y.x + pc.range_y.y, 0, 0, 0));
+  imageStore(y_out, at, vec4(y * pc.range_y.x + pc.range_y.y, 0, 0, 0));
 
   // UV plane (half resolution, one thread per 2x2 block)
   if ((pos.x & 1) == 0 && (pos.y & 1) == 0) {
@@ -70,7 +80,7 @@ void main() {
     float cb = dot(pc.color_vec_u.xyz, avg) + pc.color_vec_u.w;
     float cr = dot(pc.color_vec_v.xyz, avg) + pc.color_vec_v.w;
 
-    imageStore(uv_out, pos >> 1, vec4(cb * pc.range_uv.x + pc.range_uv.y,
+    imageStore(uv_out, at >> 1, vec4(cb * pc.range_uv.x + pc.range_uv.y,
                                       cr * pc.range_uv.x + pc.range_uv.y, 0, 0));
   }
 }

@@ -8,9 +8,11 @@
 #pragma once
 
 // standard includes
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <memory>
 #include <optional>
 #include <string>
@@ -61,6 +63,25 @@ namespace duoshine {
 
     bool is_overdue(clock::time_point now) const {
       return now - began >= std::chrono::seconds {1};
+    }
+  };
+
+  /// How long pictures took on the PC, from the capture until they left the encoder. For the log, so that a report says it.
+  struct took_t {
+    int pictures = 0;
+    double sum = 0;
+    double longest = 0;
+    int slow = 0;  ///< how many took longer than one picture's time
+
+    void add(std::chrono::duration<double, std::milli> time, double one) {
+      ++pictures;
+      sum += time.count();
+      longest = std::max(longest, time.count());
+      slow += time.count() > one;
+    }
+
+    std::string words() const {
+      return std::format("{} pictures, {:.1f} ms each, {:.1f} at most, {} too slow", pictures, pictures ? sum / pictures : 0, longest, slow);
     }
   };
 
