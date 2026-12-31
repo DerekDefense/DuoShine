@@ -10,7 +10,8 @@ state=$config/sunshine/sunshine_state.json; work=$(mktemp -d); trap 'sudo pkill 
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} PATH=$HOME/.local/bin:$PATH DUO_PROBE=$work/probe
 memory=$XDG_RUNTIME_DIR/duoshine
 check() { if eval "$2"; then echo "ok    $1"; else echo "WRONG $1"; fails=$((fails + 1)); fi; }
-answers() { for _ in {1..60}; do curl -sk -o /dev/null https://127.0.0.1:47990 && return; sleep 0.5; done; return 1; }
+# The settings and the devices have a port each, opened side by side, and on a slow machine not at the same moment.
+answers() { for _ in {1..60}; do curl -sk -o /dev/null https://127.0.0.1:47990 && curl -s -o /dev/null http://127.0.0.1:47989/serverinfo && return; sleep 0.5; done; return 1; }
 seated() { echo "$1" | script -qec "$2" /dev/null; } # as if someone sat in front of it
 password() { duoshine web | awk '/^password:/ {print $2}'; }
 login() { curl -sk -o /dev/null -w '%{http_code}' -u "duoshine:$1" https://127.0.0.1:47990/api/clients/list; }
