@@ -9,7 +9,7 @@ type Update = {
   available?: { version: string; prerelease: boolean; notes: string; skipped: boolean } | null;
   installing?: { version: string }; trouble?: string; refused?: string; failed?: string; cameFrom?: string;
 };
-type State = { installed: boolean; running?: boolean; address?: string; games?: boolean; streams?: Stream[]; pyrowave?: boolean; version?: string; screen?: string; why?: string; wake?: string; wakeWhy?: string };
+type State = { installed: boolean; running?: boolean; address?: string; games?: boolean; streams?: Stream[]; pyrowave?: boolean; version?: string; screen?: string; why?: string; wake?: string; wakeWhy?: string; pictures?: string };
 
 const getState = callable<[], State>("state");
 const getWaiting = callable<[], Waiting[]>("waiting");
@@ -285,6 +285,11 @@ const Panel: FC = () => {
           <PanelSectionRow><SaveReport /></PanelSectionRow>
         </PanelSection>
       )}
+      {state.pictures && (
+        <PanelSection title="Test pictures">
+          <PanelSectionRow><OpenPictures command={state.pictures} /></PanelSectionRow>
+        </PanelSection>
+      )}
       {state.running && <UpdateSettings {...updates} />}
     </>
   );
@@ -295,6 +300,48 @@ const SaveReport: FC = () => {
   const [busy, setBusy] = useState(false);
   const save = async () => { setBusy(true); toaster.toast({ title: "DuoShine", body: await report() }); setBusy(false); };
   return <ButtonItem layout="below" disabled={busy} description="What this PC can do and what went wrong, without names and addresses" onClick={save}>Save a report</ButtonItem>;
+};
+
+/** What is used of Steam's own list of games. */
+type App = { appid: number; display_name: string; GetGameID: () => string };
+type Steam = {
+  SteamClient: { Apps: {
+    AddShortcut: (name: string, program: string, folder: string, options: string) => Promise<number>;
+    SetShortcutName: (id: number, name: string) => void; SetShortcutExe: (id: number, program: string) => void; SetShortcutLaunchOptions: (id: number, options: string) => void;
+    RunGame: (game: string, options: string, _: number, from: number) => void;
+  } };
+  appStore: { allApps?: App[]; GetAppOverviewByAppID: (id: number) => App | null };
+};
+const pictureName = "DuoShine Test Pictures";
+
+/**
+ * Steam only puts what it started itself in front in Gaming Mode, with a controller. So the test pictures are an entry in the library,
+ * as any program of the user's own can be. It is made the first time and used again after that.
+ */
+const openPictures = async (command: string) => {
+  const { SteamClient: { Apps }, appStore } = window as unknown as Steam;
+  let app = appStore.allApps?.find((one) => one.display_name === pictureName) ?? null;
+  const id = app?.appid ?? await Apps.AddShortcut(pictureName, command, "", "");
+  // The new entry takes a moment to appear in Steam's list, under the name of its file.
+  for (let i = 0; !app && i < 50; i++) { await new Promise((done) => setTimeout(done, 100)); app = appStore.GetAppOverviewByAppID(id); }
+  if (!app) throw new Error("no entry");
+  Apps.SetShortcutName(id, pictureName);
+  Apps.SetShortcutExe(id, `"${command}"`);
+  Apps.SetShortcutLaunchOptions(id, "pictures");
+  await new Promise((done) => setTimeout(done, 500));
+  Navigation.CloseSideMenus();
+  Apps.RunGame(app.GetGameID(), "", -1, 100);
+};
+
+const OpenPictures: FC<{ command: string }> = ({ command }) => {
+  const [busy, setBusy] = useState(false);
+  const open = async () => {
+    setBusy(true);
+    try { await openPictures(command); }
+    catch { toaster.toast({ title: "Steam didn’t open them", body: `In Desktop Mode, add ${command} to Steam as a non-Steam game, with “pictures” as its launch option.`, duration: 12000 }); }
+    setBusy(false);
+  };
+  return <ButtonItem layout="below" disabled={busy} description="Black, brightness, fine lines and shades, to compare your device with the TV. Steam keeps them in your library, under Non-Steam" onClick={open}>Open test pictures</ButtonItem>;
 };
 
 /** What to say when it didn't work. */

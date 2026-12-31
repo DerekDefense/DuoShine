@@ -2,6 +2,12 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
+## 1.4.0-beta.16 (31 December 2026)
+
+- **SteamOS: test pictures.** *Open test pictures* in the panel shows six: black, dark steps, how bright the screen gets, bright steps, fine lines and smooth shades. They go the way of an HDR game, so the same picture can be compared on the device, on a TV beside it, and on the TV by HDMI. Steam keeps them as *DuoShine Test Pictures* in the library, under *Non-Steam*. A report has the size and the HDR they were shown with, and where the brightness was left. [More about them](docs/guide.md#test-pictures).
+- **SteamOS: Steam's menus have the full size on a 4K screen.** With *Automatically Set Resolution* on, Steam asked for 1080p for its own menus and then named that as the screen's size. The size for games stays as you choose it.
+- Version 0.6.0 of the panel for Decky. Decky asks whether to update it.
+
 ## 1.4.0-beta.15 (31 December 2026)
 
 - Fixed: **more delay with H.264, HEVC and AV1 since beta.14, when a game keeps the graphics card busy.** Before VA-API encodes a picture, its colours have to be converted, and OpenGL did that behind the game's own work. Vulkan now does it beside the game, straight into the picture that VA-API encodes. The encoder is still VA-API's. Where Vulkan can't do it, OpenGL still does. PyroWave isn't affected. If you chose *Vulkan* under *Force a Specific Encoder* because of this, set it back to *Autodetect*.

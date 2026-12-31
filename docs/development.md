@@ -17,6 +17,7 @@ Every change to Sunshine's own files is marked `duoshine` in a comment. `git dif
 | `src/duoshine_trial.*` | `POST /duoshine/trial` for paired devices (`trial` and `clip` in `can`). `open` gives a UDP port and a token, the client's `hello` datagrams with that token, from the address that asked, say where test data goes, `step` sends bursts at one bitrate, paced as `videoBroadcastThread` paces a frame (a copy of its pacing), and an end packet says what was sent. No encryption and no error correction: `protection` only adds packets. It ends after a second without a hello, after three minutes, or when a stream starts |
 | `src/duoshine_clip.*` | `action` `clip` of the same request: up to 64 frames from a picture drawn in memory, encoded with the encoder used for streams, or PyroWave. It runs beside the server's thread, for 20 seconds at most, and gives way to a stream and to the probing of encoders (`video::with_encoder()`) |
 | `steamos/` | the package: installer, `duoshine` command, patch for Gamescope and what starts it |
+| `steamos/pictures/` | the test pictures. `draw.h` makes them as numbers, `pictures.cpp` shows them with Vulkan on Gamescope's display for games, where Gamescope's Vulkan layer offers HDR10. `make_font.py` writes the letters. The panel makes the entry in Steam's library, because Gaming Mode only shows what Steam started |
 | `src/duoshine_signature.*` | whether a release is signed by its maker, in the format of `ssh-keygen -Y sign` |
 | `src/duoshine_update.*` | new versions: the daily look, the choices, and installing after a yes. `GET` and `POST /api/duoshine/update` for the settings page, the panel and the `duoshine` command |
 | `decky/` | the panel in Gaming Mode |
@@ -36,6 +37,7 @@ Every change to Sunshine's own files is marked `duoshine` in a comment. `git dif
 | Capture of Gamescope 3.16.20 and 3.17.3 with a 4K output, pixel for pixel | container, software Vulkan driver, for which Gamescope needed a test-only change |
 | HDR10 from the patched Gamescope: format and colours | container, with PyroWave and an SDR program |
 | The conversion for VA-API: 8 and 10 bits, SDR and HDR, cropped and with bars, compared with the sums | virtual machine, software Vulkan driver, with a buffer in place of VA-API's surface: `scripts/duoshine/try_converter.sh`. Not with a VA-API encoder, which needs a real graphics card |
+| The test pictures: five of them at 4K with HDR, compared pixel for pixel with Gamescope's output, and going over to the device's screen and back | container, software Vulkan driver, for which Gamescope needed a test-only change. A controller: virtual machine. The panel's button: with a stand-in for Steam |
 | PyroWave: 4:4:4 and 4:2:0, 10 bits, HDR and SDR | container, frames read from memory |
 | 200 folds in a session with HEVC, 80 each with PyroWave and on the device's screen | container; 40 on GitHub, on every change |
 | `duoshine screen`: switching, falling back, undoing, Desktop Mode | container and GitHub, with SteamOS's own session files. Gamescope, Steam and the login screen are stand-ins |

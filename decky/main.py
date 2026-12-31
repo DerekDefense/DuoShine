@@ -55,7 +55,7 @@ class Plugin:
         wake, _, sentence = (await duoshine("wake", "state")).partition("\n")
         return {"installed": True, "running": status.get("running", True) and "error" not in status, "address": await duoshine("address"),
                 "games": not (config / "no-games").exists(), "streams": status.get("streams", []), "pyrowave": status.get("pyrowave", False), "version": status.get("version", ""), "screen": await duoshine("screen", "state"), "why": await duoshine("screen", "why"),
-                "wake": wake, "wakeWhy": sentence}
+                "wake": wake, "wakeWhy": sentence, "pictures": str(COMMAND) if (COMMAND.parent / "duoshine-pictures").exists() else ""}
 
     async def update(self, word: str = "state", what: str = "") -> dict:
         """What DuoShine knows about new versions, after doing what the word says: check, install, skip, seen, automatic or prereleases."""

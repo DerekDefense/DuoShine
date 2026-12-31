@@ -64,8 +64,8 @@ if part screen; then echo "== a screen made for the device"
 codec=hevc hdr=(); [[ -z ${HDR:-} ]] || { codec=pyrowave; hdr=(hdr=true peak=1600); }
 root() { DISPLAY=:0 xprop -root "$1" 2>/dev/null | sed -n 's/.* = "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p'; }
 game() { DISPLAY=:1 xwininfo -root | sed -n 's/^ *-geometry \([0-9x]*\).*/\1/p'; }
-# What Steam's resolution setting does, and again whenever a game starts. For a screen of 1336x940 it calls 1280x720 the native size.
-steam() { DISPLAY=:0 xprop -root -f GAMESCOPE_XWAYLAND_MODE_CONTROL 32c -set GAMESCOPE_XWAYLAND_MODE_CONTROL "1, $1, $2, 0"; sleep 1.5; }
+# What Steam's resolution setting does, and again whenever a game starts. With 0 at the end it is for its own menus. For a screen of 1336x940 it calls 1280x720 the native size.
+steam() { DISPLAY=:0 xprop -root -f GAMESCOPE_XWAYLAND_MODE_CONTROL 32c -set GAMESCOPE_XWAYLAND_MODE_CONTROL "${3:-1}, $1, $2, 0"; sleep 1.5; }
 size() { DISPLAY=:0 xwininfo -root | sed -n 's/^ *-geometry \([0-9x]*\).*/\1/p'; }
 is() { [[ $2 == $3 ]] && echo "ok: $1: $2" || { echo "!! $1: $2, NOT $3"; fine=; }; }
 within() { local i; for ((i = 0; i < $1 * 5; i++)); do [[ $(size) == "$2" ]] && return; sleep 0.2; done; }
@@ -117,6 +117,7 @@ while i < cta[2]:
 assert i == cta[2] and 118 in modes and preferred[0] == 118, "4K120 must be offered and preferred"
 PY
 steam 1920 1080; is "a lower game resolution stays lower" "$(game)" 1920x1080
+steam 1920 1080 0; is "Steam's menus keep the whole screen, which its automatic setting makes smaller" "$(size)" "$tv"
 is "Steam keeps its native size" "$(size)" "$tv"
 steam 3840 2160; is "native again" "$(game)" "$tv"
 wait "$uhd" || { echo "!! 4K probe failed"; fine=; }; tail -4 /tmp/uhd.log

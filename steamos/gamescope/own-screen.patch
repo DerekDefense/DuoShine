@@ -308,10 +308,10 @@ index 16e6536..0c44033 100644
  	/////////////////////////
 diff --git a/src/duoshine.cpp b/src/duoshine.cpp
 new file mode 100644
-index 0000000..a6f2aa5
+index 0000000..ba8f2c7
 --- /dev/null
 +++ b/src/duoshine.cpp
-@@ -0,0 +1,370 @@
+@@ -0,0 +1,372 @@
 +#include "duoshine.h"
 +
 +#include "color_helpers.h"
@@ -635,7 +635,7 @@ index 0000000..a6f2aa5
 +		return true;
 +	}
 +
-+	void ShapeSize( int *pnWidth, int *pnHeight )
++	void ShapeSize( bool bForGames, int *pnWidth, int *pnHeight )
 +	{
 +		const Screen *pScreen = GetScreen();
 +		if ( !pScreen || *pnWidth <= 0 || *pnHeight <= 0 )
@@ -657,7 +657,9 @@ index 0000000..a6f2aa5
 +			break;
 +		}
 +
-+		if ( flScale >= 1.0 )
++		// Steam's own menus always have all of it: on a screen as large as 4K, Steam asks for 1920x1080 for them by itself, and
++		// then says in its settings that this is the screen's size.
++		if ( flScale >= 1.0 || !bForGames )
 +		{
 +			*pnWidth = pScreen->nWidth;
 +			*pnHeight = pScreen->nHeight;
@@ -684,7 +686,7 @@ index 0000000..a6f2aa5
 +}
 diff --git a/src/duoshine.h b/src/duoshine.h
 new file mode 100644
-index 0000000..3aaff82
+index 0000000..27fa1ae
 --- /dev/null
 +++ b/src/duoshine.h
 @@ -0,0 +1,42 @@
@@ -719,8 +721,8 @@ index 0000000..3aaff82
 +
 +	// The size that Steam or a game's own setting asks for, in the shape of the screen in use. Steam only knows the usual
 +	// 16:9 sizes for a screen like this one, and calls the largest that fits its native one. It means the whole screen.
-+	// Unchanged while the screen is the PC's own.
-+	void ShapeSize( int *pnWidth, int *pnHeight );
++	// Steam's own menus always get the whole screen, whatever is asked for. Unchanged while the screen is the PC's own.
++	void ShapeSize( bool bForGames, int *pnWidth, int *pnHeight );
 +
 +	// What games are told about the colours.
 +	void GetColorimetry( bool bHDR10, displaycolorimetry_t *pDisplay, EOTF *pDisplayEOTF, displaycolorimetry_t *pEncoding, EOTF *pEncodingEOTF );
@@ -888,7 +890,7 @@ index f14f958..ffb4a6a 100644
  	std::vector<const struct spa_pod *> format_params = build_format_params(&builder);
  
 diff --git a/src/steamcompmgr.cpp b/src/steamcompmgr.cpp
-index 0a5d746..17fcd75 100644
+index 0a5d746..b9ac62e 100644
 --- a/src/steamcompmgr.cpp
 +++ b/src/steamcompmgr.cpp
 @@ -89,6 +89,7 @@
@@ -952,7 +954,7 @@ index 0a5d746..17fcd75 100644
  				width = std::min<int>(width, currentOutputWidth);
  				height = std::min<int>(height, currentOutputHeight);
  			}
-+			duoshine::ShapeSize( &width, &height );
++			duoshine::ShapeSize( server_idx != 0, &width, &height );
  
  			gamescope_xwayland_server_t *server = wlserver_get_xwayland_server( server_idx );
  			if ( server )

@@ -18,6 +18,8 @@ p=$out/package; mkdir -p "$p"/{bin,spare,share}
 cp build-steamos/sunshine "$p/bin/"; strip "$p/bin/sunshine"; patchelf --remove-rpath "$p/bin/sunshine"
 echo "${DUOSHINE_VERSION:-test build $(git rev-parse --short=8 HEAD)}" >"$p/share/VERSION"
 [[ -z $gamescope ]] || tar -xzf "$gamescope" -C "$p"
+"$CXX" -std=c++20 -O2 -Wall -static-libstdc++ -static-libgcc steamos/pictures/pictures.cpp -o "$p/bin/duoshine-pictures" -lvulkan -lX11; strip "$p/bin/duoshine-pictures"
+cp steamos/pictures/font.bin "$p/share/pictures-font.bin"; cp steamos/pictures/font-licence.txt "$p/share/LICENSE-font"
 cp steamos/{duoshine,duoshine-announce,duoshine-games,duoshine-check,duoshine-extras,duoshine-filter,duoshine-screen,duoshine-pair,duoshine-update,duoshine-wake} "$p/bin/"
 cp steamos/duoshine.{service,desktop,png} "$p/share/"
 DESTDIR=$out/install cmake --install build-steamos >/dev/null

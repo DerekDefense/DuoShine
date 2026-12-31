@@ -27,6 +27,7 @@ If the terminal doesn't know `duoshine`, use `~/.local/bin/duoshine`.
 | `duoshine open` | opens the settings page in Desktop Mode, with the name and password beside it. **DuoShine** in the app menu does the same |
 | `duoshine screen on`, `off` | sets whether DuoLight can [change the screen](#hdr-and-a-screen-for-your-device) while you play |
 | `duoshine screen back` | gives the TV the picture back now |
+| `duoshine pictures` | shows the [test pictures](#test-pictures). This is what Steam starts when you open them in the panel |
 | `duoshine wake on`, `off` | sets whether your device can [wake the PC](#waking-the-pc). Without a word, it shows whether it can |
 | `duoshine extras` | shows the [optional extra](#dualsense) |
 | `duoshine check` | shows what the PC supports. Changes nothing |
@@ -70,8 +71,25 @@ Good to know:
 - **If it fails,** SteamOS's own returns by itself, and the panel and `duoshine screen` show why. If the TV should stay dark the first time, switch the PC off by holding its power button. That brings SteamOS's own back too.
 - **To undo it,** use the switch in the panel or `duoshine screen off`. Nothing restarts. SteamOS's own Gamescope returns with the next start of Gaming Mode.
 - **The TV back right now,** without leaving on the device: `duoshine screen back`.
-- **Steam's own resolution setting** lists only the usual 16:9 sizes, up to the largest that fits, and calls that one *Native*. It stands for your device's full size. A smaller one makes a demanding game faster and still fills your device's screen. A game that remembers a size of its own needs the new one chosen in its settings once.
+- **Steam's own resolution setting** lists only the usual 16:9 sizes, up to the largest that fits, and calls that one *Native*. It stands for your device's full size. A smaller one makes a demanding game faster and still fills your device's screen. Steam's own menus always have the full size. A game that remembers a size of its own needs the new one chosen in its settings once.
 - Shortly after a start, turning it on waits until Steam has run for a minute, because SteamOS resets Steam after several very short sessions. The panel counts the seconds, and until then you can cancel.
+
+### Test pictures
+
+*Open test pictures* in the panel shows six pictures that tell where brightness, black, sharpness or colour is lost. They need Gaming Mode, and HDR turned on there for the bright ones.
+
+| Picture | What it shows |
+| --- | --- |
+| **Black** | nothing after a few seconds. In a dark room, an OLED screen should then look switched off. A grey glow means that one side sends limited RGB and the other expects full |
+| **Dark steps** | squares from 0.01 to 2 nits, to see whether dark parts are lost |
+| **Brightest** | a square in a frame of 10,000 nits. Raise it until it can't be told from the frame: that is where the screen ends |
+| **Bright steps** | squares from 100 to 10,000 nits side by side |
+| **Fine lines** | lines of a single pixel, and red letters on blue. They are only clean at the screen's own size, the lower ones only with 4:4:4 |
+| **Smooth shades** | shades with 10 bits, and one strip with 8 to compare |
+
+◀ and ▶ change the picture, ▲ and ▼ the brightness, A hides the words and B leaves. By touch, tap the edges. The lowest lines name the size, whether there is HDR, and how bright games are told that the screen gets.
+
+They go the way of a game. So look at the same picture on your device, and by HDMI on the TV: a difference comes from the way in between. The first time, Steam adds *DuoShine Test Pictures* to your library, under *Non-Steam*. You can remove it there. The panel makes it again when you need it.
 
 ### Waking the PC
 
