@@ -7,6 +7,7 @@ Changes in Sunshine itself are in [Sunshine's releases](https://github.com/Lizar
 - **SteamOS: test pictures for resolution, frame rate and delay.** *Edges and size* shows whether an edge is cut off or the picture is made larger or smaller on the way. *Moving detail* shows whether the codec has enough bitrate. *Smooth motion* compares the full frame rate with half and a quarter of it. In *Missed pictures*, a word flashes each time a picture was missed. *Delay* lights up at a press, to be filmed in slow motion.
 - They also say how evenly this PC showed them, and how long it took from a press to the screen, so you can tell whether a stutter comes from the PC or from the way to the device. A report has it too.
 - L1 and R1 go to the next group of test pictures: light, sharpness, motion.
+- **Panel:** *Check for updates* is at the top, and becomes *Update to …* when there is a new version.
 - **Panel:** *Open testufo.com* opens that website in Steam's browser.
 - Version 0.7.0 of the panel for Decky.
 

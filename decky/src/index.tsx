@@ -139,13 +139,15 @@ const useUpdates = () => {
 };
 type Updates = ReturnType<typeof useUpdates>;
 
-/** At the top of the panel, and only while there is something to say. Nothing is installed without a yes. */
-const NewVersion: FC<Updates> = ({ state, installing, ask }) => {
+/**
+ * At the top of the panel: one button that looks for a new version, and becomes the one that installs it. It stays the same button all
+ * the way, never greyed out while it works, so that a controller stays on it. Nothing is installed without a yes.
+ */
+const Version: FC<Updates> = ({ state, installing, ask }) => {
   const offer = state.available;
-  if (installing)
-    return <PanelSection title="Update"><PanelSectionRow><Field label={`Installing ${installing}…`} description="DuoShine restarts by itself. This takes about a minute." /></PanelSectionRow></PanelSection>;
-  const isOffered = !!offer && !offer.skipped;
-  if (!state.failed && !isOffered && !state.panel) return null;
+  const isOffered = !!offer && !offer.skipped && !installing;
+  const canInstall = isOffered && !!state.canInstall;
+  if (!state.version && !installing) return null;
   const askToInstall = () => offer && showModal(
     <ConfirmModal
       strTitle={`Update to DuoShine ${offer.version}?`}
@@ -153,40 +155,35 @@ const NewVersion: FC<Updates> = ({ state, installing, ask }) => {
       strOKButtonText="Update"
       onOK={() => ask("install", offer.version)} />,
   );
+  const press = () => {
+    if (installing || state.checking) return;
+    if (canInstall) askToInstall(); else ask("check");
+  };
+  const label = installing ? `Installing ${installing}…` : state.checking ? "Checking…" : canInstall ? `Update to ${offer?.version}…` : "Check for updates";
+  const words = installing ? "DuoShine restarts by itself. This takes about a minute."
+    : state.checking ? "Looking for a newer version."
+    : isOffered ? `${canInstall ? "" : `${offer?.version} is available, but can’t be installed from here. `}You have ${state.version}.${offer?.prerelease ? " The new one is a prerelease." : ""}${state.streaming ? " You can update when nothing is streaming." : ""}`
+    : state.trouble ?? (offer?.skipped ? `You skipped ${offer.version}.` : state.checked ? "This is the newest version." : undefined);
   return (
-    <PanelSection title="Update">
-      {state.failed && <PanelSectionRow><Field label="The update didn’t work" description={state.failed} /></PanelSectionRow>}
-      {state.panel && !isOffered && (
+    <PanelSection title={state.version ? `Version ${state.version}` : "Update"}>
+      {state.failed && !installing && <PanelSectionRow><Field label="The update didn’t work" description={state.failed} /></PanelSectionRow>}
+      <PanelSectionRow><ButtonItem layout="below" disabled={canInstall && !!state.streaming && !state.checking} onClick={press} description={words}>{label}</ButtonItem></PanelSectionRow>
+      {canInstall && <PanelSectionRow><ButtonItem layout="below" onClick={() => offer && ask("skip", offer.version)}>Skip this version</ButtonItem></PanelSectionRow>}
+      {state.panel && !isOffered && !installing && (
         <>
           <PanelSectionRow><Field label={`This panel can be updated to ${state.panel}`} description={decky()?.call ? "It came with DuoShine. Decky asks before it changes anything." : byHand} /></PanelSectionRow>
           {decky()?.call && <PanelSectionRow><ButtonItem layout="below" onClick={() => updatePanel(state)}>Update this panel…</ButtonItem></PanelSectionRow>}
-        </>
-      )}
-      {offer && isOffered && (
-        <>
-          <PanelSectionRow>
-            <Field label={`DuoShine ${offer.version} is available`} description={`You have ${state.version}.${offer.prerelease ? " The new one is a prerelease." : ""}${state.streaming ? " You can update when nothing is streaming." : ""}`} />
-          </PanelSectionRow>
-          {state.canInstall && <PanelSectionRow><ButtonItem layout="below" disabled={state.streaming} onClick={askToInstall}>Update…</ButtonItem></PanelSectionRow>}
-          <PanelSectionRow><ButtonItem layout="below" onClick={() => ask("skip", offer.version)}>Skip this version</ButtonItem></PanelSectionRow>
         </>
       )}
     </PanelSection>
   );
 };
 
-/** At the end of the panel: look now, and the choices. */
+/** At the end of the panel, as they are seldom changed. */
 const UpdateSettings: FC<Updates> = ({ state, installing, ask }) => {
-  const offer = state.available;
   if (installing || !state.version) return null;
   return (
-    <PanelSection title={`Version ${state.version}`}>
-      <PanelSectionRow>
-        <ButtonItem layout="below" disabled={state.checking} onClick={() => ask("check")}
-          description={state.trouble ?? (offer?.skipped ? `You skipped ${offer.version}.` : offer ? `${offer.version} is available.` : state.checked ? "This is the newest version." : undefined)}>
-          {state.checking ? "Checking…" : "Check for updates"}
-        </ButtonItem>
-      </PanelSectionRow>
+    <PanelSection title="Updates">
       <PanelSectionRow>
         <ToggleField label="Look once a day" description="And tell you. Nothing is installed by itself" checked={!!state.automatic} onChange={(on) => ask("automatic", on ? "on" : "off")} />
       </PanelSectionRow>
@@ -239,7 +236,7 @@ const Panel: FC = () => {
 
   return (
     <>
-      {(state.running || updates.installing) && <NewVersion {...updates} />}
+      {(state.running || updates.installing) && <Version {...updates} />}
       <PanelSection title={state.streams?.length ? "Playing now" : state.running ? "Ready" : "Off"}>
         {state.streams?.map((s, i) => (
           <PanelSectionRow key={i}>

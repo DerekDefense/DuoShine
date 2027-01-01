@@ -180,14 +180,14 @@ From version 1.1.0, DuoShine looks for a new version once a day and tells you. I
 
 | Where | What you see |
 | --- | --- |
-| **Gaming Mode** | a message, and *Update* at the top of the panel |
+| **Gaming Mode** | a message, and *Update to …* at the top of the panel, in place of *Check for updates* |
 | **Desktop Mode** | a notification with *Update* and *Skip This Version* |
 | **Windows** | a notification beside the clock. Click it to update |
 | **Settings page** | the new version and what changed, on the first page |
 
-<img src="images/duoshine-panel-update.png" width="320" alt="The panel in Gaming Mode: DuoShine 1.1.0 is available, with Update and Skip this version">
+<img src="images/duoshine-panel-update.png" width="320" alt="The top of the panel in Gaming Mode: a button that updates to the new version, and one that skips it">
 
-- **Look now:** *Check for updates* is in the panel, on the settings page and, on Windows, in the menu beside the clock. In a terminal: `duoshine update`.
+- **Look now:** *Check for updates* is at the top of the panel, on the settings page and, on Windows, in the menu beside the clock. In a terminal: `duoshine update`.
 - **Prereleases** are early versions for trying out, with numbers such as 1.4.0-beta.1. Turn on *Include prereleases* in the panel or on the settings page, or use `duoshine update prereleases on`.
 - **No daily look:** turn off *Look once a day* in the panel or on the settings page, or use `duoshine update automatic off`. The button still works.
 - **Only signed versions:** from version 1.2.0, DuoShine takes only what [its maker signed](security.md#who-signs). If it says that a version isn't signed, don't install that one by hand either. If it stays that way, please open an [issue](https://github.com/DerekDefense/DuoShine/issues).
