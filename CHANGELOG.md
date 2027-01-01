@@ -2,6 +2,13 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
+## 1.4.0-beta.18 (1 January 2027)
+
+- **SteamOS: a test picture for full colour.** In *Full colour*, the word FULL stands out with 4:4:4, and the word HALVED with 4:2:0. It also tells 4:2:2. Look at it by HDMI first, as some TVs halve the colour themselves.
+- Fixed: **the moving test pictures stuttered by themselves.** Every two seconds the program opened and closed each input device to look for controllers, and twice a second it wrote its figures between two pictures, which took longer than there is for one. Both now happen without holding up the picture.
+- **Test pictures that stand still are shown at the full frame rate,** as a game's are. They were shown only twice a second, so the figures of a stream fell to almost nothing. *Delay* alone stays as it was, so that nothing stands in line before its light.
+- A report says how long the test pictures' own work held them up.
+
 ## 1.4.0-beta.17 (1 January 2027)
 
 - **SteamOS: test pictures for resolution, frame rate and delay.** *Edges and size* shows whether an edge is cut off or the picture is made larger or smaller on the way. *Moving detail* shows whether the codec has enough bitrate. *Smooth motion* compares the full frame rate with half and a quarter of it. In *Missed pictures*, a word flashes each time a picture was missed. *Delay* lights up at a press, to be filmed in slow motion.

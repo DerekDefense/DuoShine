@@ -76,7 +76,7 @@ Good to know:
 
 ### Test pictures
 
-*Open test pictures* in the panel shows eleven pictures that tell where brightness, black, sharpness, colour or smoothness is lost. They need Gaming Mode, and HDR turned on there for the bright ones.
+*Open test pictures* in the panel shows twelve pictures that tell where brightness, black, sharpness, colour or smoothness is lost. They need Gaming Mode, and HDR turned on there for the bright ones.
 
 | Picture | What it shows |
 | --- | --- |
@@ -87,6 +87,7 @@ Good to know:
 | **Smooth shades** | shades with 10 bits, and one strip with 8 to compare |
 | **Edges and size** | a line of one pixel all around, to see whether an edge is cut off; a circle; and lines and rings that show waves as soon as the picture is made larger or smaller on the way |
 | **Fine lines** | lines of a single pixel, and red letters on blue. They are only clean at the screen's own size, the lower ones only with 4:4:4 |
+| **Full colour** | words that say it: FULL stands out with 4:4:4, HALVED with 4:2:0. With HALVED only in the upper row, it is 4:2:2. Look from your usual seat, and by HDMI first, as some TVs halve the colour themselves |
 | **Moving detail** | leaves, letters and fine lines, once still and once moving. If the moving one turns soft or blocky, the codec has too little bitrate |
 | **Smooth motion** | the same thing with every picture, every second and every fourth one, such as 120, 60 and 30 a second |
 | **Missed pictures** | a grey bar in which a word flashes each time a picture was shown twice or not at all, and fields that light up one after the other, for a slow-motion film. The bar needs a screen with at least 90 pictures a second |

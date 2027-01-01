@@ -20,6 +20,12 @@ namespace pictures {
     return nits <= 0 ? 0 : std::pow((3424.0 / 4096 + 2413.0 / 128 * y) / (1 + 2392.0 / 128 * y), 2523.0 / 32);
   }
 
+  /// And back to nits.
+  inline double from_pq(double code) {
+    const double p = std::pow(std::clamp(code, 0.0, 1.0), 32 / 2523.0);
+    return 10000 * std::pow(std::max(p - 3424.0 / 4096, 0.0) / (2413.0 / 128 - 2392.0 / 128 * p), 16384 / 2610.0);
+  }
+
   struct light_t {
     double r, g, b;  ///< Nits of each, with the primaries of an ordinary (BT.709) screen.
   };
@@ -223,6 +229,17 @@ namespace pictures {
       }
     }
 
+    /// Where a word in the middle of a field of this size covers the pixels.
+    std::vector<bool> mask(int width, int height, double size, const std::string &text) const {
+      canvas_t field(width, height, false, font);
+      field.write((width - width_of(text, size)) / 2, (height - size * 1.17) / 2, size, text, field.raw(255, 255, 255));
+      std::vector<bool> all(field.px.size());
+      for (size_t i = 0; i < all.size(); ++i) {
+        all[i] = (field.px[i] & 255) > 127;
+      }
+      return all;
+    }
+
     /// In as many lines as it takes. Returns where the next one would begin.
     double paragraph(double x, double y, double wide, double size, const std::string &text, uint32_t colour) {
       std::string line;
@@ -259,7 +276,7 @@ namespace pictures {
     }
   };
 
-  enum { black, dark, brightest, steps, shades, edges, lines, detail, motion, missed, answer, count };
+  enum { black, dark, brightest, steps, shades, edges, lines, colour, detail, motion, missed, answer, count };
 
   /// Where light, sharpness and motion begin.
   inline constexpr std::array groups {int(black), int(edges), int(motion)};
@@ -274,13 +291,18 @@ namespace pictures {
   }
 
   inline const char *name(int picture) {
-    static const char *const all[] = {"Black", "Dark steps", "Brightest", "Bright steps", "Smooth shades", "Edges and size", "Fine lines", "Moving detail", "Smooth motion", "Missed pictures", "Delay"};
+    static const char *const all[] = {"Black", "Dark steps", "Brightest", "Bright steps", "Smooth shades", "Edges and size", "Fine lines", "Full colour", "Moving detail", "Smooth motion", "Missed pictures", "Delay"};
     return all[picture];
   }
 
   /// Whether it is another picture each time the screen takes one.
   inline bool moves(int picture) {
     return picture == detail || picture == motion || picture == missed;
+  }
+
+  /// Whether it is shown with every refresh, as a game's is. Only `answer` isn't, as nothing may stand in line before its light.
+  inline bool runs(int picture) {
+    return picture != answer;
   }
 
   /// Whether ▲ and ▼ change how fast it goes.
@@ -300,6 +322,8 @@ namespace pictures {
         return "Each square is brighter than the one before, up to where the screen ends. From there on they look the same. Compare it with the same picture on the same screen by HDMI.";
       case lines:
         return "Lines and checks of a single pixel. Every field should be even, without waves. In the lower ones, red and blue lines and the letters stay apart only with 4:4:4. With 4:2:0 they run into each other.";
+      case colour:
+        return "Look from where you usually sit. With full colour, 4:4:4, the words FULL stand out and the words HALVED nearly disappear. With 4:2:0 it is the other way around, in both rows. If only the upper row says HALVED, it is 4:2:2. Compare it by HDMI first: some TVs halve the colour themselves unless the input is set up for a PC or for games.";
       case edges:
         return "A line of one pixel goes all around. Where it is missing, that edge is cut off. The large circle is round. The numbers say how many pixels wide each line is: those of 1 are even, without waves. The rings have one middle. If you see more of them around it, the picture is made larger or smaller on the way.";
       case detail:
@@ -565,6 +589,36 @@ namespace pictures {
             c.write(at(5)[0] + 16 * u, y, size * u, "Red letters on blue, in colour", red);
             y += size * 1.6 * u;
           }
+          break;
+        }
+      case colour:
+        {
+          // Two colours that take turns from pixel to pixel, as bright as each other in what a video keeps of every pixel (Y'). Shown as they
+          // are, the eye mixes their light. Where they share one colour, the codec has mixed their numbers, which is far darker. So on
+          // the one mixture the letters can only be seen with full colour, and on the other only without it.
+          using three_t = std::array<int, 3>;
+          const three_t a = c.hdr ? three_t {562, 204, 307} : three_t {230, 60, 90}, b = c.hdr ? three_t {0, 422, 307} : three_t {0, 128, 90};
+          three_t numbers, seen;
+          for (int i = 0; i < 3; ++i) {
+            numbers[i] = (a[i] + b[i]) / 2;
+            seen[i] = c.hdr ? int(std::lround(pq((from_pq(a[i] / 1023.0) + from_pq(b[i] / 1023.0)) / 2) * 1023)) : int(std::lround(std::pow((std::pow(a[i] / 255.0, 2.2) + std::pow(b[i] / 255.0, 2.2)) / 2, 1 / 2.2) * 255));
+          }
+          auto raw = [&](const three_t &v) {
+            return c.raw(v[0], v[1], v[2]);
+          };
+          const auto one = raw(a), other = raw(b);
+          // Everything begins at even places, where the pairs that share a colour do.
+          const int wide = int(390 * u) * 2, high = int(105 * u) * 2, gap = int(30 * u) * 2, left = (w / 2 - wide - gap / 2) / 2 * 2, top = (middle - high - gap / 2) / 2 * 2;
+          const double size = 150 * u;
+          for (int i = 0; i < 4; ++i) {
+            const bool full = i % 2 == 0, down = i / 2;
+            const std::string word = full ? "FULL" : "HALVED";
+            c.each(left + (full ? 0 : wide + gap), top + (down ? high + gap : 0), wide, high, [&, letters = c.mask(wide, high, size, word)](int x, int y) {
+              return !letters[size_t(y / 2 * 2) * wide + x / 2 * 2] ? raw(full ? numbers : seen) : (down ? y : x) & 1 ? other : one;
+            });
+          }
+          label(w / 2.0, top - 42 * u, "side by side");
+          label(w / 2.0, top + high + gap / 2 - 17 * u, "one above the other");
           break;
         }
       case edges:

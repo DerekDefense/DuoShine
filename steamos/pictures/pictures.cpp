@@ -11,6 +11,8 @@
 #include <ctime>
 #include <dirent.h>
 #include <fcntl.h>
+#include <fstream>
+#include <future>
 #include <iostream>
 #include <linux/input.h>
 #include <poll.h>
@@ -76,24 +78,14 @@ namespace {
       looked = steady::now();
       std::vector<std::string> steams, others;
       if (auto folder = opendir("/dev/input")) {
+        // Nothing is opened to find out what it is: Linux waits for all processors whenever such a file is closed, which took the time
+        // of many pictures.
         while (auto entry = readdir(folder)) {
-          const std::string path = std::string("/dev/input/") + entry->d_name;
-          if (std::strncmp(entry->d_name, "event", 5)) {
+          const std::string path = std::string("/dev/input/") + entry->d_name, about = std::string("/sys/class/input/") + entry->d_name + "/device/";
+          if (std::strncmp(entry->d_name, "event", 5) || !has_key(about + "capabilities/key", BTN_SOUTH) || access(path.c_str(), R_OK)) {
             continue;
           }
-          const int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-          if (fd < 0) {
-            continue;
-          }
-          unsigned long keys[KEY_CNT / (8 * sizeof(long)) + 1] {};
-          input_id id {};
-          ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys);
-          ioctl(fd, EVIOCGID, &id);
-          constexpr int bits = 8 * sizeof(long);
-          if (keys[BTN_SOUTH / bits] >> BTN_SOUTH % bits & 1) {
-            (id.vendor == 0x28de && id.product == 0x11ff ? steams : others).push_back(path);
-          }
-          close(fd);
+          (word(about + "id/vendor") == "28de" && word(about + "id/product") == "11ff" ? steams : others).push_back(path);
         }
         closedir(folder);
       }
@@ -160,6 +152,24 @@ namespace {
         again = steady::now() + 90ms;
       }
       return all;
+    }
+
+    static std::string word(const std::string &path) {
+      std::ifstream file(path);
+      std::string one;
+      file >> one;
+      return one;
+    }
+
+    /// The system writes them as hexadecimal numbers of 64 keys each, the last ones first.
+    static bool has_key(const std::string &path, int key) {
+      std::ifstream file(path);
+      std::vector<std::string> all;
+      for (std::string one; file >> one;) {
+        all.push_back(one);
+      }
+      const size_t at = key / 64;
+      return at < all.size() && std::strtoull(all[all.size() - 1 - at].c_str(), nullptr, 16) >> key % 64 & 1;
     }
 
   private:
@@ -660,7 +670,8 @@ namespace {
       size.height = std::max(size.height, 1u);
       VkSwapchainCreateInfoKHR info {VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
       info.surface = surface;
-      info.minImageCount = std::max(can_do.minImageCount, 3u);
+      // One more than it takes, so that a picture that is made late doesn't show.
+      info.minImageCount = std::max(can_do.minImageCount + 1, 4u);
       if (can_do.maxImageCount) {
         info.minImageCount = std::min(info.minImageCount, can_do.maxImageCount);
       }
@@ -769,6 +780,17 @@ namespace {
       return count > 30;
     }
 
+    /// What the program itself needed between two pictures, at most, in milliseconds.
+    void add_work(double took) {
+      if (now_ns() > since + 500'000'000) {
+        work = std::max(work, took);
+      }
+    }
+
+    double most_work() const {
+      return work;
+    }
+
     std::string words() const {
       char text[120];
       std::snprintf(text, sizeof text, "This PC: %.1f pictures a second, %d late, longest wait %.1f ms", 1000 * count / std::max(all, 0.001), late, longest);
@@ -783,7 +805,7 @@ namespace {
     uint64_t since = 0, before = 0;
     uint32_t before_number = 0;
     int count = 0, late = 0;
-    double all = 0, longest = 0;
+    double all = 0, longest = 0, work = 0;
   };
 
   void note(const std::string &path, const std::string &what) {
@@ -827,6 +849,10 @@ namespace {
     uint32_t light = 0;
     std::vector<double> delays;
     std::string place;
+    // Writing takes longer than there is for a picture, so it is done beside the drawing.
+    std::future<pictures::sprite_t> written;
+    bool stale = false;
+    steady::duration after {};  // what there was to do after the last picture
 
     auto look = [&](const char *first) {
       show.hdr = screen.hdr;
@@ -841,8 +867,8 @@ namespace {
     // What was measured goes into the notes when another picture follows.
     auto leave = [&] {
       if (pictures::moves(show.picture) && pace.known()) {
-        char time[40];
-        std::snprintf(time, sizeof time, ", over %.0f s", pace.seconds());
+        char time[80];
+        std::snprintf(time, sizeof time, ", over %.0f s. Its own work between two: %.1f ms at most", pace.seconds(), pace.most_work());
         note(notes, std::string(pictures::name(show.picture)) + ". " + pace.words() + time);
       }
       if (!delays.empty()) {
@@ -865,6 +891,7 @@ namespace {
     look("Shown on ");
 
     while (!ended) {
+      const auto woken = steady::now();
       auto all = window.read_all();
       pads.look();
       const size_t from_keys = all.size();
@@ -947,9 +974,13 @@ namespace {
         scene = pictures::scene(canvas, show, font);
         screen.take(canvas.px, scene.sprites);
         pace.begin();
+        stale = written.valid();
       }
-      const bool moving = pictures::moves(show.picture);
-      if (changed || moving || steady::now() - shown > 500ms) {
+      const bool moving = pictures::moves(show.picture), running = pictures::runs(show.picture);
+      if (moving) {
+        pace.add_work(std::chrono::duration<double, std::milli>(steady::now() - woken + after).count());
+      }
+      if (changed || running || steady::now() - shown > 500ms) {
         const auto how = screen.show(scene.at(n));
         shown = steady::now();
         changed = how == screen_t::shown_e::changed;
@@ -963,6 +994,7 @@ namespace {
           }
         }
       }
+      const auto showed = steady::now();
       for (auto [number, at] : screen.times()) {
         if (moving) {
           pace.add(number, at, show.rate, true);
@@ -983,12 +1015,24 @@ namespace {
         if (moving && pace.known()) {
           show.beat = pace.words();
         }
-        screen.take(0, pictures::beat(int(screen.size.width), int(screen.size.height), show, font));
+        if (!written.valid()) {
+          written = std::async(std::launch::async, [w = int(screen.size.width), h = int(screen.size.height), show, &font] {
+            return pictures::beat(w, h, show, font);
+          });
+        }
+      }
+      if (written.valid() && written.wait_for(0s) == std::future_status::ready) {
+        // One that was begun for another picture, or another size, is thrown away.
+        if (const auto one = written.get(); !stale) {
+          screen.take(0, one);
+        }
+        stale = false;
         if (!moving && show.picture == pictures::answer && !show.lit) {
           shown = {};
         }
       }
-      if (!moving) {  // a press wakes it at once
+      after = steady::now() - showed;
+      if (!running) {  // a press wakes it at once
         std::vector<pollfd> wait {{ConnectionNumber(window.display), POLLIN, 0}};
         for (int fd : pads.fds) {
           wait.push_back({fd, POLLIN, 0});
