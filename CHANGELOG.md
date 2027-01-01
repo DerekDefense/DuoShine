@@ -8,6 +8,7 @@ Changes in Sunshine itself are in [Sunshine's releases](https://github.com/Lizar
 - They also say how evenly this PC showed them, and how long it took from a press to the screen, so you can tell whether a stutter comes from the PC or from the way to the device. A report has it too.
 - L1 and R1 go to the next group of test pictures: light, sharpness, motion.
 - **Panel:** *Check for updates* is at the top, and becomes *Update to …* when there is a new version.
+- **Panel:** after Decky has updated it, the new one shows at once. Before, one had to leave it and come back.
 - **Panel:** *Open testufo.com* opens that website in Steam's browser.
 - Version 0.7.0 of the panel for Decky.
 

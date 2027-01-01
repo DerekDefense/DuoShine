@@ -1,6 +1,6 @@
 import { callable, definePlugin, toaster } from "@decky/api";
 import { ButtonItem, ConfirmModal, DialogButton, Field, Focusable, Navigation, PanelSection, PanelSectionRow, QuickAccessTab, ToggleField, showModal, staticClasses } from "@decky/ui";
-import { FC, useEffect, useState } from "react";
+import { FC, ReactNode, useEffect, useState } from "react";
 
 type Stream = { width: number; height: number; fps: number; kilobits: number; codec: string; encoder: string; hdr: boolean; bits: number; fullColour: boolean; screen?: string };
 type Waiting = { id: string; name: string; address: string };
@@ -386,7 +386,29 @@ const Icon: FC = () => (
   <svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor"><path d="M3 7.5 11 5v14l-8-2.500zM13 5l8 2.500v9L13 19z" /></svg>
 );
 
+/**
+ * Decky goes on showing the panel that was open when it loads a newer one, until one leaves it and comes back. So the new one takes its
+ * place. Decky doesn't promise plugins this either: without it, everything is as it was.
+ */
+const takeOver = (content: ReactNode) => {
+  type Plugin = { name: string; content?: ReactNode };
+  type Loader = { deckyState?: { publicState: () => { plugins: Plugin[]; activePlugin: Plugin | null }; setActivePlugin: (name: string) => void } };
+  let left = 100;
+  const clock = setInterval(() => {
+    try {
+      const loader = (window as unknown as { DeckyPluginLoader?: Loader }).DeckyPluginLoader?.deckyState;
+      const now = loader?.publicState();
+      const me = now?.plugins.find((one) => one.content === content); // only there once Decky has finished loading it
+      if (!me && --left > 0) return;
+      if (me && now?.activePlugin?.name === me.name && now.activePlugin !== me) loader?.setActivePlugin(me.name);
+    } catch { /* another Decky, which does this differently */ }
+    clearInterval(clock);
+  }, 100);
+  return () => clearInterval(clock);
+};
+
 export default definePlugin(() => {
-  const stop = watchForUpdates();
-  return { name: "DuoShine", titleView: <div className={staticClasses.Title}>DuoShine</div>, content: <Panel />, icon: <Icon />, onDismount: stop };
+  const content = <Panel />;
+  const stops = [watchForUpdates(), takeOver(content)];
+  return { name: "DuoShine", titleView: <div className={staticClasses.Title}>DuoShine</div>, content, icon: <Icon />, onDismount: () => stops.forEach((stop) => stop()) };
 });
