@@ -1,7 +1,8 @@
-// Test pictures for HDR, black, sharpness and colour, shown in Gaming Mode as an HDR game shows its own: a window on Gamescope's display
+// Test pictures for HDR, black, sharpness, colour and motion, shown in Gaming Mode as an HDR game shows its own: a window on Gamescope's display
 // for games, with an HDR10 swapchain from Gamescope's Vulkan layer. So they take the same way to a device, or to the TV.
 //   duoshine-pictures FONT [NOTES]                         shows them. What was found is added to NOTES when it ends
-//   duoshine-pictures FONT --draw WIDTH HEIGHT PICTURE LEVEL [sdr]   writes one to the standard output, for the checks
+//   duoshine-pictures FONT --draw WIDTH HEIGHT PICTURE LEVEL [sdr|NUMBER [RATE]]   writes one to the standard output, for the checks. NUMBER: which one of a
+//                                                        moving one, on a screen with so many a second
 #define VK_USE_PLATFORM_XLIB_KHR
 #include "draw.h"
 
@@ -50,12 +51,20 @@ namespace {
     return all;
   }
 
-  enum class press_e { none, left, right, up, down, words, leave };
+  enum class press_e { none, left, right, up, down, before, after, words, leave };
+
+  /// The system's clock that input and Gamescope go by, in nanoseconds.
+  uint64_t now_ns() {
+    return uint64_t(steady::now().time_since_epoch() / 1ns);
+  }
 
   /// Controllers, read as they are. Steam puts one of its own in place of each for a game, and then only those count, as every
   /// press would come twice otherwise.
   class pads_t {
   public:
+    std::vector<int> fds;
+    uint64_t pressed = 0;  ///< When the last press came, by `now_ns`.
+
     ~pads_t() {
       close_all();
     }
@@ -97,6 +106,8 @@ namespace {
       paths = wanted;
       for (auto &path : paths) {
         fds.push_back(open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC));
+        int clock = CLOCK_MONOTONIC;
+        ioctl(fds.back(), EVIOCSCLOCKID, &clock);
       }
     }
 
@@ -105,6 +116,9 @@ namespace {
       for (int fd : fds) {
         input_event e;
         while (fd >= 0 && read(fd, &e, sizeof e) == sizeof e) {
+          if (e.value) {
+            pressed = uint64_t(e.input_event_sec) * 1'000'000'000 + uint64_t(e.input_event_usec) * 1000;
+          }
           if (e.type == EV_KEY && e.value == 1) {
             switch (e.code) {
               case BTN_SOUTH:
@@ -114,10 +128,14 @@ namespace {
                 all.push_back(press_e::leave);
                 break;
               case BTN_TL:
+                all.push_back(press_e::before);
+                break;
+              case BTN_TR:
+                all.push_back(press_e::after);
+                break;
               case BTN_DPAD_LEFT:
                 all.push_back(press_e::left);
                 break;
-              case BTN_TR:
               case BTN_DPAD_RIGHT:
                 all.push_back(press_e::right);
                 break;
@@ -146,7 +164,6 @@ namespace {
 
   private:
     std::vector<std::string> paths;
-    std::vector<int> fds;
     steady::time_point looked {}, again {};
     press_e held = press_e::none;
 
@@ -263,6 +280,12 @@ namespace {
             case XK_Down:
               all.push_back(press_e::down);
               break;
+            case XK_Prior:
+              all.push_back(press_e::before);
+              break;
+            case XK_Next:
+              all.push_back(press_e::after);
+              break;
             case XK_space:
             case XK_Return:
               all.push_back(press_e::words);
@@ -316,7 +339,7 @@ namespace {
       if (device) {
         vkDeviceWaitIdle(device);
         drop_swapchain();
-        drop_buffer();
+        drop_buffers();
         vkDestroyFence(device, fence, nullptr);
         vkDestroySemaphore(device, taken, nullptr);
         vkDestroyCommandPool(device, pool, nullptr);
@@ -340,19 +363,45 @@ namespace {
       make_swapchain();
     }
 
-    /// False when the window has changed meanwhile, and begin_anew() is needed.
-    bool show(const std::vector<uint32_t> &px) {
+    /// What is shown from now on: the picture, and the pieces that lie over it.
+    void take(const std::vector<uint32_t> &px, const std::vector<pictures::sprite_t> &sprites) {
+      size_t bytes = px.size() * 4;
+      for (auto &one : sprites) {
+        bytes += one.px.size() * 4;
+      }
+      make_buffers(bytes);
+      std::memcpy(memory, px.data(), px.size() * 4);
+      size_t at = px.size() * 4;
+      pieces.clear();
+      for (auto &one : sprites) {
+        pieces.push_back({at, one.w, one.h});
+        std::memcpy(memory + at, one.px.data(), one.px.size() * 4);
+        at += one.px.size() * 4;
+      }
+      fresh = {VkBufferCopy {0, 0, bytes}};
+    }
+
+    /// One piece anew, of the same size.
+    void take(size_t which, const pictures::sprite_t &one) {
+      if (which < pieces.size() && pieces[which].w == one.w && pieces[which].h == one.h) {
+        std::memcpy(memory + pieces[which].at, one.px.data(), one.px.size() * 4);
+        fresh.push_back({pieces[which].at, pieces[which].at, one.px.size() * 4});
+      }
+    }
+
+    enum class shown_e { yes, nobody_looks, changed };
+
+    /// Nothing waits behind it but the screen itself. `changed`: so has the window, and begin_anew() is needed.
+    shown_e show(const std::vector<pictures::part_t> &parts) {
       uint32_t at = 0;
       const auto got = vkAcquireNextImageKHR(device, swapchain, 1'000'000'000, taken, nullptr, &at);
       if (got == VK_ERROR_OUT_OF_DATE_KHR) {
-        return false;
+        return shown_e::changed;
       }
-      if (got == VK_TIMEOUT || got == VK_NOT_READY) {  // nobody looks at the moment
-        return true;
+      if (got == VK_TIMEOUT || got == VK_NOT_READY) {
+        return shown_e::nobody_looks;
       }
       check(got, "Getting a picture to draw on");
-      make_buffer(px.size() * 4);
-      std::memcpy(memory, px.data(), px.size() * 4);
 
       VkCommandBufferBeginInfo begin {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
       begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -368,11 +417,32 @@ namespace {
         b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         vkCmdPipelineBarrier(commands, first, then, 0, 0, nullptr, 0, nullptr, 1, &b);
       };
+      if (!fresh.empty()) {  // over to the card's own memory once, and from there every time
+        vkCmdCopyBuffer(commands, near, far, uint32_t(fresh.size()), fresh.data());
+        fresh.clear();
+        VkMemoryBarrier b {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        b.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &b, 0, nullptr, 0, nullptr);
+      }
       turn(VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
       VkBufferImageCopy copy {};
       copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
       copy.imageExtent = {size.width, size.height, 1};
-      vkCmdCopyBufferToImage(commands, buffer, images[at], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+      vkCmdCopyBufferToImage(commands, far, images[at], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+      if (!parts.empty()) {
+        std::vector<VkBufferImageCopy> over;
+        for (auto &p : parts) {
+          auto &piece = pieces[p.sprite];
+          copy.bufferOffset = piece.at + (size_t(p.from_y) * piece.w + p.from_x) * 4;
+          copy.bufferRowLength = uint32_t(piece.w);
+          copy.imageOffset = {p.x, p.y, 0};
+          copy.imageExtent = {uint32_t(p.w), uint32_t(p.h), 1};
+          over.push_back(copy);
+        }
+        turn(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+        vkCmdCopyBufferToImage(commands, far, images[at], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32_t(over.size()), over.data());
+      }
       turn(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_TRANSFER_WRITE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
       check(vkEndCommandBuffer(commands), "Recording");
 
@@ -389,14 +459,50 @@ namespace {
       present.pWaitSemaphores = &done[at];
       present.pSwapchains = &swapchain;
       present.pImageIndices = &at;
+      // Gamescope says later when the picture with this number went to the screen.
+      const VkPresentTimeGOOGLE number {++last, 0};
+      VkPresentTimesInfoGOOGLE numbers {VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE};
+      numbers.swapchainCount = 1;
+      numbers.pTimes = &number;
+      if (past) {
+        present.pNext = &numbers;
+      }
       const auto shown = vkQueuePresentKHR(queue, &present);
       check(vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX), "Drawing");
       check(vkResetFences(device, 1, &fence), "Drawing");
       if (shown == VK_ERROR_OUT_OF_DATE_KHR) {
-        return false;
+        return shown_e::changed;
       }
       check(shown, "Showing");
-      return true;
+      return shown_e::yes;
+    }
+
+    /// The number of the picture that was shown last.
+    uint32_t last = 0;
+
+    /// Whether the system says when pictures were on the screen.
+    bool tells() const {
+      return past;
+    }
+
+    /// The numbers of pictures that have been on the screen since the last call, and when, by `now_ns`.
+    std::vector<std::pair<uint32_t, uint64_t>> times() {
+      std::vector<std::pair<uint32_t, uint64_t>> all;
+      if (past) {
+        // Never more than there are: Gamescope's layer up to 3.16.20 at least then throws away what it doesn't have, and crashes.
+        for (auto &one : listed<VkPastPresentationTimingGOOGLE>([&](uint32_t *n, VkPastPresentationTimingGOOGLE *p) {
+               return past(device, swapchain, n, p);
+             })) {
+          all.emplace_back(one.presentID, one.actualPresentTime);
+        }
+      }
+      return all;
+    }
+
+    /// Pictures a second that the screen takes. 0 if nothing says it.
+    double rate() {
+      VkRefreshCycleDurationGOOGLE one {};
+      return cycle && cycle(device, swapchain, &one) == VK_SUCCESS && one.refreshDuration ? 1e9 / double(one.refreshDuration) : 0;
     }
 
   private:
@@ -414,10 +520,20 @@ namespace {
     VkSwapchainKHR swapchain = nullptr;
     std::vector<VkImage> images;
     std::vector<VkSemaphore> done;
-    VkBuffer buffer = nullptr;
-    VkDeviceMemory held = nullptr;
-    void *memory = nullptr;
+    VkBuffer near = nullptr, far = nullptr;  ///< Where the processor writes, and the same in the card's own memory.
+    VkDeviceMemory near_held = nullptr, far_held = nullptr;
+    char *memory = nullptr;
     size_t room = 0;
+    std::vector<VkBufferCopy> fresh;  ///< What is only in `near` so far.
+
+    struct piece_t {
+      size_t at;
+      int w, h;
+    };
+
+    std::vector<piece_t> pieces;
+    PFN_vkGetPastPresentationTimingGOOGLE past = nullptr;
+    PFN_vkGetRefreshCycleDurationGOOGLE cycle = nullptr;
 
     void make_surface() {
       VkXlibSurfaceCreateInfoKHR info {VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR};
@@ -465,12 +581,26 @@ namespace {
       one.queueFamilyIndex = family;
       one.queueCount = 1;
       one.pQueuePriorities = &first;
-      const char *swap = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+      std::vector<const char *> wanted {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+      const auto there = listed<VkExtensionProperties>([&](uint32_t *n, VkExtensionProperties *p) {
+        return vkEnumerateDeviceExtensionProperties(card, nullptr, n, p);
+      });
+      const bool timed = std::any_of(there.begin(), there.end(), [](auto &e) {
+        return !std::strcmp(e.extensionName, VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
+      });
+      if (timed) {
+        wanted.push_back(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
+      }
       VkDeviceCreateInfo info {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
-      info.queueCreateInfoCount = info.enabledExtensionCount = 1;
+      info.queueCreateInfoCount = 1;
       info.pQueueCreateInfos = &one;
-      info.ppEnabledExtensionNames = &swap;
+      info.enabledExtensionCount = uint32_t(wanted.size());
+      info.ppEnabledExtensionNames = wanted.data();
       check(vkCreateDevice(card, &info, nullptr, &device), "The graphics card");
+      if (timed) {
+        past = reinterpret_cast<PFN_vkGetPastPresentationTimingGOOGLE>(vkGetDeviceProcAddr(device, "vkGetPastPresentationTimingGOOGLE"));
+        cycle = reinterpret_cast<PFN_vkGetRefreshCycleDurationGOOGLE>(vkGetDeviceProcAddr(device, "vkGetRefreshCycleDurationGOOGLE"));
+      }
       vkGetDeviceQueue(device, family, 0, &queue);
       VkCommandPoolCreateInfo p {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
       p.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -565,28 +695,38 @@ namespace {
       taken = semaphore();
     }
 
-    void drop_buffer() {
-      vkDestroyBuffer(device, buffer, nullptr);
-      vkFreeMemory(device, held, nullptr);
-      buffer = nullptr;
-      held = nullptr;
+    void drop_buffers() {
+      for (auto [buffer, held] : {std::pair {&near, &near_held}, std::pair {&far, &far_held}}) {
+        vkDestroyBuffer(device, *buffer, nullptr);
+        vkFreeMemory(device, *held, nullptr);
+        *buffer = nullptr;
+        *held = nullptr;
+      }
       room = 0;
     }
 
-    void make_buffer(size_t bytes) {
+    void make_buffers(size_t bytes) {
       if (bytes <= room) {
         return;
       }
-      drop_buffer();
+      drop_buffers();
+      make_buffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, near, near_held);
+      make_buffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, far, far_held);
+      void *mapped = nullptr;
+      check(vkMapMemory(device, near_held, 0, VK_WHOLE_SIZE, 0, &mapped), "Memory");
+      memory = static_cast<char *>(mapped);
+      room = bytes;
+    }
+
+    void make_buffer(size_t bytes, VkBufferUsageFlags usage, VkMemoryPropertyFlags wanted, VkBuffer &buffer, VkDeviceMemory &held) {
       VkBufferCreateInfo info {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
       info.size = bytes;
-      info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+      info.usage = usage;
       check(vkCreateBuffer(device, &info, nullptr, &buffer), "Memory");
       VkMemoryRequirements needs;
       vkGetBufferMemoryRequirements(device, buffer, &needs);
       VkPhysicalDeviceMemoryProperties kinds;
       vkGetPhysicalDeviceMemoryProperties(card, &kinds);
-      constexpr VkMemoryPropertyFlags wanted = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
       VkMemoryAllocateInfo m {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
       m.allocationSize = needs.size;
       m.memoryTypeIndex = UINT32_MAX;
@@ -597,9 +737,53 @@ namespace {
       }
       check(vkAllocateMemory(device, &m, nullptr, &held), "Memory");
       check(vkBindBufferMemory(device, buffer, held, 0), "Memory");
-      check(vkMapMemory(device, held, 0, VK_WHOLE_SIZE, 0, &memory), "Memory");
-      room = bytes;
     }
+  };
+
+  /// How evenly pictures went to the screen, by the times that Gamescope says. Without those, by when it took the next one, which is
+  /// less exact.
+  class pace_t {
+  public:
+    void begin() {
+      *this = {};
+      since = now_ns();
+    }
+
+    void add(uint32_t number, uint64_t at, double rate, bool exact) {
+      // The first half second has the work of making the picture in it.
+      if (at < since + 500'000'000) {
+        return;
+      }
+      if (before && at > before && number == before_number + 1) {
+        const double took = double(at - before) / 1e6;
+        all += took;
+        ++count;
+        longest = std::max(longest, took);
+        late += rate > 0 && took > (exact ? 1.5 : 2.5) * 1000 / rate;
+      }
+      before = at;
+      before_number = number;
+    }
+
+    bool known() const {
+      return count > 30;
+    }
+
+    std::string words() const {
+      char text[120];
+      std::snprintf(text, sizeof text, "This PC: %.1f pictures a second, %d late, longest wait %.1f ms", 1000 * count / std::max(all, 0.001), late, longest);
+      return text;
+    }
+
+    double seconds() const {
+      return all / 1000;
+    }
+
+  private:
+    uint64_t since = 0, before = 0;
+    uint32_t before_number = 0;
+    int count = 0, late = 0;
+    double all = 0, longest = 0;
   };
 
   void note(const std::string &path, const std::string &what) {
@@ -624,8 +808,9 @@ namespace {
     }
   }
 
-  std::string about(const screen_t &screen, int said) {
-    return std::to_string(screen.size.width) + "x" + std::to_string(screen.size.height) + (screen.hdr ? ", HDR10" : ", no HDR") + (said ? ", games are told " + std::to_string(said) + " nits" : "");
+  std::string about(screen_t &screen, int said) {
+    const double rate = screen.rate();
+    return std::to_string(screen.size.width) + "x" + std::to_string(screen.size.height) + (screen.hdr ? ", HDR10" : ", no HDR") + (rate > 0 ? ", " + pictures::number(std::round(rate * 10) / 10) + " a second" : "") + (said ? ", games are told " + std::to_string(said) + " nits" : "");
   }
 
   void run(const pictures::font_t &font, const std::string &notes) {
@@ -633,38 +818,95 @@ namespace {
     screen_t screen(window);
     pads_t pads;
     pictures::show_t show;
-    show.hdr = screen.hdr;
-    show.said = window.nits();
-    note(notes, "Shown on " + about(screen, show.said));
-
-    std::vector<uint32_t> px;
+    pictures::scene_t scene;
+    pace_t pace;
     bool changed = true, moved = false;
-    auto turned = steady::now(), shown = steady::time_point {}, asked = steady::now();
+    uint64_t n = 0;
+    auto turned = steady::now(), shown = steady::time_point {}, asked = steady::now(), said = steady::now(), lit = steady::time_point {};
+    uint64_t pressed = 0;  // for `answer`, until it is known when the light was on the screen
+    uint32_t light = 0;
+    std::vector<double> delays;
+    std::string place;
+
+    auto look = [&](const char *first) {
+      show.hdr = screen.hdr;
+      show.said = window.nits();
+      show.rate = screen.rate();
+      if (const auto now = about(screen, show.said); now != place) {
+        note(notes, first + now);
+        place = now;
+      }
+      changed = true;
+    };
+    // What was measured goes into the notes when another picture follows.
+    auto leave = [&] {
+      if (pictures::moves(show.picture) && pace.known()) {
+        char time[40];
+        std::snprintf(time, sizeof time, ", over %.0f s", pace.seconds());
+        note(notes, std::string(pictures::name(show.picture)) + ". " + pace.words() + time);
+      }
+      if (!delays.empty()) {
+        std::sort(delays.begin(), delays.end());
+        char text[100];
+        std::snprintf(text, sizeof text, "Delay. This PC: %.1f ms from the press to the screen, the middle of %zu", delays[delays.size() / 2], delays.size());
+        note(notes, text);
+        delays.clear();
+      }
+      show.beat.clear();
+    };
+    auto turn_to = [&](int picture) {
+      leave();
+      show.picture = picture;
+      show.words = true;
+      show.lit = false;
+      pressed = 0;
+      turned = steady::now();
+    };
+    look("Shown on ");
+
     while (!ended) {
       auto all = window.read_all();
       pads.look();
+      const size_t from_keys = all.size();
       for (auto one : pads.read_all()) {
         all.push_back(one);
       }
-      for (auto one : all) {
-        changed = true;
+      for (size_t i = 0; i < all.size(); ++i) {
+        const auto one = all[i];
         switch (one) {
           case press_e::left:
           case press_e::right:
-            show.picture = (show.picture + (one == press_e::left ? pictures::count - 1 : 1)) % pictures::count;
-            show.words = true;
-            turned = steady::now();
+            turn_to((show.picture + (one == press_e::left ? pictures::count - 1 : 1)) % pictures::count);
+            changed = true;
+            break;
+          case press_e::before:
+          case press_e::after:
+            turn_to(pictures::next_group(show.picture, one == press_e::before ? -1 : 1));
+            changed = true;
             break;
           case press_e::up:
           case press_e::down:
             if (show.picture == pictures::brightest) {
               show.level = pictures::next_level(show.level, one == press_e::up ? 1 : -1);
-              moved = true;
+              changed = moved = true;
+            } else if (pictures::has_speed(show.picture)) {
+              const int speed = std::clamp(show.speed + (one == press_e::up ? 1 : -1), 0, int(pictures::speeds.size()) - 1);
+              changed |= speed != show.speed;
+              show.speed = speed;
+            } else if (show.picture == pictures::answer && !show.lit && (!pressed || now_ns() - pressed > 1'000'000'000)) {
+              // Only the piece that lights up, as making everything anew would take longer than what is measured.
+              show.lit = true;
+              lit = steady::now();
+              pressed = i < from_keys ? now_ns() : pads.pressed;
+              light = screen.last + 1;
+              scene.at = pictures::lights(int(screen.size.width), int(screen.size.height), show);
+              shown = {};
             }
             break;
           case press_e::words:
             show.words = !show.words;
             turned = steady::now();
+            changed = true;
             break;
           case press_e::leave:
             ended = 1;
@@ -677,39 +919,84 @@ namespace {
         show.words = false;
         changed = true;
       }
-      // Going over to a device or back to the TV changes the size, or only HDR and the brightness.
+      if (show.lit && steady::now() - lit > 300ms) {
+        show.lit = false;
+        scene.at = pictures::lights(int(screen.size.width), int(screen.size.height), show);
+        shown = {};
+      }
+      // Going over to a device or back to the TV changes the size, or only HDR, the brightness and the rate.
       bool anew = window.width != screen.made_for[0] || window.height != screen.made_for[1];
       if (steady::now() - asked > 1s) {
         asked = steady::now();
         anew |= window.hdr() != screen.hdr;
-        if (const int said = window.nits(); said != show.said) {
-          show.said = said;
+        const int nits = window.nits();
+        const double rate = screen.rate();
+        if (nits != show.said || std::abs(rate - show.rate) > 0.05) {
+          show.said = nits;
+          show.rate = rate;
           changed = true;
         }
       }
       if (anew) {
         screen.begin_anew();
-        show.hdr = screen.hdr;
-        show.said = window.nits();
-        note(notes, "Then on " + about(screen, show.said));
-        changed = true;
+        look("Then on ");
       }
       if (changed) {
         pictures::canvas_t canvas(int(screen.size.width), int(screen.size.height), screen.hdr, font);
         pictures::draw(canvas, show);
-        px = std::move(canvas.px);
+        scene = pictures::scene(canvas, show, font);
+        screen.take(canvas.px, scene.sprites);
+        pace.begin();
       }
-      if (changed || steady::now() - shown > 500ms) {
+      const bool moving = pictures::moves(show.picture);
+      if (changed || moving || steady::now() - shown > 500ms) {
+        const auto how = screen.show(scene.at(n));
         shown = steady::now();
-        changed = !screen.show(px);
+        changed = how == screen_t::shown_e::changed;
         if (changed) {
           screen.begin_anew();
-          show.hdr = screen.hdr;
+          look("Then on ");
+        } else if (how == screen_t::shown_e::yes) {
+          ++n;
+          if (moving && !screen.tells()) {
+            pace.add(screen.last, now_ns(), show.rate, false);
+          }
         }
       }
-      pollfd wait {ConnectionNumber(window.display), POLLIN, 0};
-      poll(&wait, 1, 15);
+      for (auto [number, at] : screen.times()) {
+        if (moving) {
+          pace.add(number, at, show.rate, true);
+        }
+        if (pressed && number >= light) {
+          if (at > pressed && at - pressed < 1'000'000'000) {
+            delays.push_back(double(at - pressed) / 1e6);
+            char text[80];
+            std::snprintf(text, sizeof text, "This PC: %.1f ms from the press to the screen", delays.back());
+            show.beat = text;
+            said = {};
+          }
+          pressed = 0;
+        }
+      }
+      if (!scene.sprites.empty() && steady::now() - said > 500ms) {
+        said = steady::now();
+        if (moving && pace.known()) {
+          show.beat = pace.words();
+        }
+        screen.take(0, pictures::beat(int(screen.size.width), int(screen.size.height), show, font));
+        if (!moving && show.picture == pictures::answer && !show.lit) {
+          shown = {};
+        }
+      }
+      if (!moving) {  // a press wakes it at once
+        std::vector<pollfd> wait {{ConnectionNumber(window.display), POLLIN, 0}};
+        for (int fd : pads.fds) {
+          wait.push_back({fd, POLLIN, 0});
+        }
+        poll(wait.data(), wait.size(), pressed ? 2 : 15);
+      }
     }
+    leave();
     if (moved) {
       note(notes, "Brightest was left at " + std::to_string(show.level) + " nits");
     }
@@ -726,10 +1013,18 @@ int main(int argc, char **argv) {
     pictures::show_t show;
     show.picture = std::clamp(std::atoi(argv[5]), 0, pictures::count - 1);
     show.level = std::atoi(argv[6]);
-    show.hdr = argc < 8;
+    show.hdr = argc < 8 || std::strcmp(argv[7], "sdr");
     show.said = 2000;
+    show.rate = argc > 8 ? std::atof(argv[8]) : 120;
     pictures::canvas_t canvas(std::clamp(std::atoi(argv[3]), 1, 16384), std::clamp(std::atoi(argv[4]), 1, 16384), show.hdr, font);
     pictures::draw(canvas, show);
+    const auto scene = pictures::scene(canvas, show, font);
+    for (auto &part : scene.at(argc < 8 ? 0 : std::strtoull(argv[7], nullptr, 10))) {
+      auto &piece = scene.sprites[part.sprite];
+      for (int row = 0; row < part.h; ++row) {
+        std::memcpy(&canvas.px[size_t(part.y + row) * canvas.w + part.x], &piece.px[size_t(part.from_y + row) * piece.w + part.from_x], size_t(part.w) * 4);
+      }
+    }
     std::fwrite(canvas.px.data(), 4, canvas.px.size(), stdout);
     return 0;
   }

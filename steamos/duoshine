@@ -10,7 +10,7 @@
 #   duoshine check             what this PC can do, for a report. Changes nothing
 #   duoshine report            writes all of that, and the log, into a file on the desktop, without names and addresses
 #   duoshine screen on | off   whether DuoLight can change to a screen made for your device while you play, with HDR
-#   duoshine pictures          test pictures for HDR, black, sharpness and colour. The panel opens them through Steam
+#   duoshine pictures          test pictures for HDR, black, sharpness, colour, motion and delay. The panel opens them through Steam
 #   duoshine wake on | off     whether your device can wake this PC from sleep, by cable. On unless you turn it off
 #   duoshine extras            optional steps that need your password, each explained first
 #   duoshine update            says which version is the newest, and asks before installing it

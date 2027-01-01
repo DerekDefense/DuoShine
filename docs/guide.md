@@ -76,7 +76,7 @@ Good to know:
 
 ### Test pictures
 
-*Open test pictures* in the panel shows six pictures that tell where brightness, black, sharpness or colour is lost. They need Gaming Mode, and HDR turned on there for the bright ones.
+*Open test pictures* in the panel shows eleven pictures that tell where brightness, black, sharpness, colour or smoothness is lost. They need Gaming Mode, and HDR turned on there for the bright ones.
 
 | Picture | What it shows |
 | --- | --- |
@@ -84,12 +84,21 @@ Good to know:
 | **Dark steps** | squares from 0.01 to 2 nits, to see whether dark parts are lost |
 | **Brightest** | a square in a frame of 10,000 nits. Raise it until it can't be told from the frame: that is where the screen ends |
 | **Bright steps** | squares from 100 to 10,000 nits side by side |
-| **Fine lines** | lines of a single pixel, and red letters on blue. They are only clean at the screen's own size, the lower ones only with 4:4:4 |
 | **Smooth shades** | shades with 10 bits, and one strip with 8 to compare |
+| **Edges and size** | a line of one pixel all around, to see whether an edge is cut off; a circle; and lines and rings that show waves as soon as the picture is made larger or smaller on the way |
+| **Fine lines** | lines of a single pixel, and red letters on blue. They are only clean at the screen's own size, the lower ones only with 4:4:4 |
+| **Moving detail** | leaves, letters and fine lines, once still and once moving. If the moving one turns soft or blocky, the codec has too little bitrate |
+| **Smooth motion** | the same thing with every picture, every second and every fourth one, such as 120, 60 and 30 a second |
+| **Missed pictures** | a grey bar in which a word flashes each time a picture was shown twice or not at all, and fields that light up one after the other, for a slow-motion film. The bar needs a screen with at least 90 pictures a second |
+| **Delay** | a square that lights up when you press ▲ or ▼. Film the controller and the screen together in slow motion, and count |
 
-◀ and ▶ change the picture, ▲ and ▼ the brightness, A hides the words and B leaves. By touch, tap the edges. The lowest lines name the size, whether there is HDR, and how bright games are told that the screen gets.
+◀ and ▶ change the picture, L1 and R1 go to the next group: light, sharpness, motion. ▲ and ▼ change the brightness or the speed, A hides the words and B leaves. By touch, tap the edges. The lowest lines name the size, whether there is HDR, how bright games are told that the screen gets, and how many pictures a second it takes.
 
 They go the way of a game. So look at the same picture on your device, and by HDMI on the TV: a difference comes from the way in between. The first time, Steam adds *DuoShine Test Pictures* to your library, under *Non-Steam*. You can remove it there. The panel makes it again when you need it.
+
+**Where does it stutter?** The moving ones say how many pictures a second this PC put on its screen, how many were late, and the longest wait, as Gamescope measured them. If that is even and your device isn't, the cause lies after it: the encoder, the network or the device. In *Delay* it is the time from the press arriving on the PC to the light on the PC's screen; what your film shows beyond that is the way there and back. `duoshine report` has these figures as well.
+
+*Open testufo.com* opens [Blur Busters' motion tests](https://testufo.com/) in Steam's own browser. That is a website and nothing of DuoShine's. The browser has no HDR, and can miss pictures by itself, so trust *Smooth motion* and *Missed pictures* more.
 
 ### Waking the PC
 

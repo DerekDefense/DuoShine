@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <string>
@@ -34,6 +35,10 @@ namespace pictures {
     bool words = true;
     bool hdr = true;
     int said = 0;  ///< The most that the screen says it can do, in nits, which is what games go by. 0 if it doesn't.
+    double rate = 0;  ///< Pictures a second that the screen takes. 0 if nothing says it.
+    int speed = 1;  ///< For what moves. One of `speeds`.
+    bool lit = false;  ///< For `answer`, while it answers.
+    std::string beat;  ///< What was measured, for those that move and for `answer`.
   };
 
   inline const std::vector<int> &levels() {
@@ -52,6 +57,9 @@ namespace pictures {
     }();
     return all;
   }
+
+  /// How far something moves in a second, on a screen of 1920 x 1080.
+  inline constexpr std::array speeds {480, 960, 1440, 1920, 2880};
 
   /// The next level up (1) or down (-1).
   inline int next_level(int now, int way) {
@@ -251,11 +259,33 @@ namespace pictures {
     }
   };
 
-  enum { black, dark, brightest, steps, lines, shades, count };
+  enum { black, dark, brightest, steps, shades, edges, lines, detail, motion, missed, answer, count };
+
+  /// Where light, sharpness and motion begin.
+  inline constexpr std::array groups {int(black), int(edges), int(motion)};
+
+  /// The first picture of the next group (1), or of the one before (-1).
+  inline int next_group(int now, int way) {
+    int at = 0;
+    while (at + 1 < int(groups.size()) && groups[at + 1] <= now) {
+      ++at;
+    }
+    return groups[(at + way + groups.size()) % groups.size()];
+  }
 
   inline const char *name(int picture) {
-    static const char *const all[] = {"Black", "Dark steps", "Brightest", "Bright steps", "Fine lines", "Smooth shades"};
+    static const char *const all[] = {"Black", "Dark steps", "Brightest", "Bright steps", "Smooth shades", "Edges and size", "Fine lines", "Moving detail", "Smooth motion", "Missed pictures", "Delay"};
     return all[picture];
+  }
+
+  /// Whether it is another picture each time the screen takes one.
+  inline bool moves(int picture) {
+    return picture == detail || picture == motion || picture == missed;
+  }
+
+  /// Whether ▲ and ▼ change how fast it goes.
+  inline bool has_speed(int picture) {
+    return picture == detail || picture == motion;
   }
 
   inline std::string explained(const show_t &s) {
@@ -270,6 +300,16 @@ namespace pictures {
         return "Each square is brighter than the one before, up to where the screen ends. From there on they look the same. Compare it with the same picture on the same screen by HDMI.";
       case lines:
         return "Lines and checks of a single pixel. Every field should be even, without waves. In the lower ones, red and blue lines and the letters stay apart only with 4:4:4. With 4:2:0 they run into each other.";
+      case edges:
+        return "A line of one pixel goes all around. Where it is missing, that edge is cut off. The large circle is round. The numbers say how many pixels wide each line is: those of 1 are even, without waves. The rings have one middle. If you see more of them around it, the picture is made larger or smaller on the way.";
+      case detail:
+        return "The same picture twice: the upper one stands still, the lower one moves. Follow it with your eyes. If it turns soft or blocky only while it moves, the codec has too little bitrate for it.";
+      case motion:
+        return "Follow each one with your eyes. The upper one moves with every picture, the next with every second, the last with every fourth. The upper one should be the sharpest and never jerk. If it looks like the second, every other picture is lost on the way.";
+      case missed:
+        return s.rate && s.rate < 85 ? "One field lights up at a time, in order. In a slow-motion film made with a phone, none of them is left out. The word above needs a screen with at least 90 pictures a second." : "The bar hides a word, and every picture turns its light around. As long as none is missed, it is an even grey. Each time the word flashes, a picture was shown twice or not at all. Below, one field lights up at a time: in a slow-motion film, none is left out.";
+      case answer:
+        return "Press ▲ or ▼, and the square lights up. Film the controller and the screen together in slow motion, and count the time from the press to the light: that is the whole delay. The PC’s own part of it is shown here.";
       default:
         return "From dark to bright without edges. The second strip has only 8 bits, to compare: if the first one shows the same bands, 10 bits don’t arrive.";
     }
@@ -279,6 +319,192 @@ namespace pictures {
     char text[32];
     std::snprintf(text, sizeof text, "%g", n);
     return text;
+  }
+
+  /// A piece that lies over the picture, in a place of its own each time.
+  struct sprite_t {
+    int w = 0, h = 0;
+    std::vector<uint32_t> px;
+  };
+
+  /// Which part of which sprite goes where.
+  struct part_t {
+    int sprite, from_x, from_y, x, y, w, h;
+  };
+
+  /// What moves in a picture: the pieces, and where they are in the nth one. What they don't cover stays as `draw` made it.
+  struct scene_t {
+    std::vector<sprite_t> sprites;
+    std::function<std::vector<part_t>(uint64_t)> at = [](uint64_t) {
+      return std::vector<part_t> {};
+    };
+  };
+
+  /// What was measured, as a piece of its own, as it changes while the rest goes on.
+  inline sprite_t beat(int w, int h, const show_t &s, const font_t &font) {
+    const double u = std::min(w / 1920.0, h / 1080.0);
+    canvas_t piece(std::max(int(1000 * u), 1), std::max(int(44 * u), 1), s.hdr, font);
+    piece.write(piece.w - piece.width_of(s.beat, 26 * u), 4 * u, 26 * u, s.beat, piece.code(grey(100)));
+    return {piece.w, piece.h, std::move(piece.px)};
+  }
+
+  /// Where the one that `beat` makes lies.
+  inline std::vector<part_t> beats(int w, int h, const show_t &s) {
+    const double u = std::min(w / 1920.0, h / 1080.0);
+    const int wide = std::max(int(1000 * u), 1);
+    return s.words ? std::vector<part_t> {{0, 0, 0, w - int(90 * u) - wide, int(h * 0.745 + 6 * u), wide, std::max(int(44 * u), 1)}} : std::vector<part_t> {};
+  }
+
+  /// For `answer`: the square, if it is lit.
+  inline std::function<std::vector<part_t>(uint64_t)> lights(int w, int h, const show_t &s) {
+    auto all = beats(w, h, s);
+    const int side = int(300 * std::min(w / 1920.0, h / 1080.0));
+    if (s.lit && side) {
+      all.push_back({1, 0, 0, (w - side) / 2, int(h * 0.38) - side / 2, side, side});
+    }
+    return [all](uint64_t) {
+      return all;
+    };
+  }
+
+  /// The pieces for a picture of this size. The one that `beat` makes is the first, where there is any.
+  inline scene_t scene(const canvas_t &c, const show_t &s, const font_t &font) {
+    scene_t out;
+    if (!moves(s.picture) && s.picture != answer) {
+      return out;
+    }
+    const int w = c.w, h = c.h;
+    const double u = std::min(w / 1920.0, h / 1080.0), rate = s.rate > 0 ? s.rate : 60;
+    const int step = std::max(1, int(std::lround(speeds[s.speed] * u / rate)));
+    const auto white = c.code(grey(150)), none = c.code(grey(0)), red = c.code({170, 60, 20}), violet = c.code({90, 50, 200});
+    auto keep = [&](canvas_t &&one) {
+      out.sprites.push_back({one.w, one.h, std::move(one.px)});
+      return int(out.sprites.size()) - 1;
+    };
+    out.sprites.push_back(beat(w, h, s, font));
+    const auto still = beats(w, h, s);
+    // Cuts off what lies outside.
+    auto put = [w, h](std::vector<part_t> &all, part_t p) {
+      const int left = std::max(0, -p.x), top = std::max(0, -p.y);
+      p.x += left, p.from_x += left, p.w = std::min(p.w - left, w - p.x);
+      p.y += top, p.from_y += top, p.h = std::min(p.h - top, h - p.y);
+      if (p.w > 0 && p.h > 0) {
+        all.push_back(p);
+      }
+    };
+
+    switch (s.picture) {
+      case motion:
+        {
+          const int high = int(180 * u), wide = int(460 * u), gap = int(44 * u), top = int(64 * u);
+          for (int i = 0; i < 3; ++i) {
+            canvas_t one(wide, high, c.hdr, font);
+            // Two discs, one of them behind fine lines, as both show at once whether an edge is smeared or doubled.
+            const double r = 70 * u, y = high / 2.0;
+            one.each(0, 0, wide, high, [&](int x, int row) {
+              const double a = std::hypot(x + 0.5 - r - 4 * u, row + 0.5 - y), b = std::hypot(x + 0.5 - 2.1 * r, row + 0.5 - y);
+              return b < r ? (x / std::max(1, int(3 * u)) & 1 ? white : violet) : a < r ? red : none;
+            });
+            const double frames = rate / (1 << i);
+            one.write(3.3 * r, y - 52 * u, 50 * u, number(std::round(frames)), white);
+            one.write(3.3 * r, y + 8 * u, 26 * u, "a second", white);
+            keep(std::move(one));
+          }
+          out.at = [=](uint64_t n) {
+            auto all = still;
+            for (int i = 0; i < 3; ++i) {
+              const auto turn = n >> i << i;
+              put(all, {i + 1, 0, 0, int(turn * step % (w + wide)) - wide, top + i * (high + gap), wide, high});
+            }
+            return all;
+          };
+          break;
+        }
+      case missed:
+        {
+          const int wide = int(900 * u), high = int(220 * u), top = int(120 * u), fields = 12, side = int(84 * u), gap = int(22 * u);
+          // Little difference on a small area, so that nothing flickers hard.
+          const auto low = c.code(grey(70)), more = c.code(grey(130));
+          for (bool turned : {false, true}) {
+            canvas_t one(wide, high, c.hdr, font);
+            one.fill(0, 0, wide, high, turned ? more : low);
+            const double size = 150 * u;
+            one.write((wide - one.width_of("MISSED", size)) / 2, (high - size * 1.17) / 2, size, "MISSED", turned ? low : more);
+            keep(std::move(one));
+          }
+          canvas_t lit(side, side, c.hdr, font);
+          lit.fill(0, 0, side, side, white);
+          keep(std::move(lit));
+          const bool bar = !s.rate || s.rate >= 85;
+          out.at = [=](uint64_t n) {
+            auto all = still;
+            if (bar) {
+              put(all, {1 + int(n & 1), 0, 0, (w - wide) / 2, top, wide, high});
+            }
+            const int left = (w - fields * side - (fields - 1) * gap) / 2;
+            put(all, {3, 0, 0, left + int(n % fields) * (side + gap), top + high + int(110 * u), side, side});
+            return all;
+          };
+          break;
+        }
+      case detail:
+        {
+          const int wide = int(1740 * u), high = int(300 * u), left = (w - wide) / 2, top = int(56 * u), gap = int(40 * u), period = wide;
+          canvas_t one(period + wide, high, c.hdr, font);
+          // Always the same leaves, letters and lines, and as light as a game's picture is.
+          uint32_t seed = 2463534242;
+          auto any = [&](double most) {
+            seed ^= seed << 13, seed ^= seed >> 17, seed ^= seed << 5;
+            return seed / 4294967296.0 * most;
+          };
+          one.fill(0, 0, period, high, c.code({6, 14, 9}));
+          for (int i = 0; i < 2600; ++i) {
+            const double x = any(period), y = any(high), a = (3 + any(13)) * u, b = a * (0.15 + any(0.3)), way = any(3.14159), light = 4 + any(any(90));
+            const auto leaf = c.code({light * (0.3 + any(0.7)), light, light * any(0.5)});
+            const double co = std::cos(way), si = std::sin(way);
+            for (int row = int(y - a); row <= y + a; ++row) {
+              for (int at = int(x - a); at <= x + a; ++at) {
+                const double p = (at - x) * co + (row - y) * si, q = (row - y) * co - (at - x) * si;
+                if (row >= 0 && row < high && p * p / (a * a) + q * q / (b * b) < 1) {
+                  one.px[size_t(row) * one.w + (at + period) % period] = leaf;
+                }
+              }
+            }
+          }
+          double y = 24 * u;
+          for (double size : {17.0, 22.0, 30.0, 42.0}) {
+            const double x = 120 * u + size * 9 * u;
+            one.fill(int(x - 10 * u), int(y), int(one.width_of("Read this while it moves. 0123456789", size * u) + 20 * u), int(size * 1.3 * u), none);
+            one.write(x, y, size * u, "Read this while it moves. 0123456789", white);
+            y += size * 1.75 * u;
+          }
+          const int field = int(190 * u);
+          one.each(period - int(260 * u), int(40 * u), field, field, [&](int x, int row) {
+            return x < field / 2 ? (x & 1 ? white : none) : ((x + row) & 1 ? white : none);
+          });
+          for (int row = 0; row < high; ++row) {
+            auto line = one.px.begin() + size_t(row) * one.w;
+            std::copy(line, line + wide, line + period);
+          }
+          keep(std::move(one));
+          out.at = [=](uint64_t n) {
+            auto all = still;
+            put(all, {1, 0, 0, left, top, wide, high});
+            put(all, {1, int(n * step % period), 0, left, top + high + gap, wide, high});
+            return all;
+          };
+          break;
+        }
+      default:
+        {
+          const int side = int(300 * u);
+          canvas_t lit(side, side, c.hdr, font);
+          lit.fill(0, 0, side, side, c.code(grey(203)));
+          keep(std::move(lit));
+          out.at = lights(w, h, s);
+        }
+    }
+    return out;
   }
 
   inline void draw(canvas_t &c, const show_t &s) {
@@ -341,6 +567,58 @@ namespace pictures {
           }
           break;
         }
+      case edges:
+        {
+          const auto white = c.code(grey(150)), none = c.code(grey(0)), dim = c.code(grey(40));
+          c.fill(0, 0, w, 1, white);
+          c.fill(0, h - 1, w, 1, white);
+          c.fill(0, 0, 1, h, white);
+          c.fill(w - 1, 0, 1, h, white);
+          const int radius = int(330 * u), rings = int(210 * u), y = int(h * 0.38), x = w / 2;
+          c.each(x - radius - 2, y - radius - 2, 2 * radius + 4, 2 * radius + 4, [&](int px, int py) {
+            const double dx = px - radius - 1.5, dy = py - radius - 1.5, far = std::hypot(dx, dy);
+            if (far < rings) {  // finer towards the outside, down to two and a half pixels for a dark and a bright one
+              return c.code(grey(75 + 75 * std::cos(3.14159265358979 * (dx * dx + dy * dy) / (2.5 * rings))));
+            }
+            return std::abs(far - radius) < std::max(1.0, u) ? white : none;
+          });
+          const int side = int(112 * u), space = int(20 * u);
+          for (int i = 0; i < 4; ++i) {
+            const int wide = i + 1, top = y - 2 * side - 3 * space / 2 - int(20 * u) + i * (side + space + int(14 * u));
+            c.each(int(220 * u), top, side * 2, side, [&](int px, int) {
+              return px / wide & 1 ? white : none;
+            });
+            c.each(w - int(220 * u) - side * 2, top, side * 2, side, [&](int, int py) {
+              return py / wide & 1 ? white : none;
+            });
+            label(180 * u, top + side / 2 - 16 * u, std::to_string(wide));
+            label(w - 180 * u, top + side / 2 - 16 * u, std::to_string(wide));
+          }
+          for (int from : {0, 1}) {  // the middle of each side
+            c.fill(w / 2 - (from ? 0 : 1), from ? h - int(24 * u) : 1, 2 - w % 2, int(23 * u), dim);
+            c.fill(from ? w - int(24 * u) : 1, h / 2 - (from ? 0 : 1), int(23 * u), 2 - h % 2, dim);
+          }
+          break;
+        }
+      case missed:
+        {
+          const int wide = int(900 * u), high = int(220 * u), top = int(120 * u), fields = 12, side = int(84 * u), gap = int(22 * u), edge = int(30 * u);
+          if (!s.rate || s.rate >= 85) {
+            c.fill((w - wide) / 2 - edge, top - edge, wide + 2 * edge, high + 2 * edge, c.code(grey(100)));
+          }
+          const int left = (w - fields * side - (fields - 1) * gap) / 2;
+          for (int i = 0; i < fields; ++i) {
+            c.fill(left + i * (side + gap), top + high + int(110 * u), side, side, c.code(grey(6)));
+          }
+          break;
+        }
+      case answer:
+        {
+          const int side = int(300 * u), edge = std::max(1, int(4 * u));
+          c.fill((w - side) / 2 - edge, int(h * 0.38) - side / 2 - edge, side + 2 * edge, side + 2 * edge, c.code(grey(30)));
+          c.fill((w - side) / 2, int(h * 0.38) - side / 2, side, side, c.code(grey(0)));
+          break;
+        }
       case shades:
         {
           const int wide = int(1600 * u), high = int(84 * u), gap = int(18 * u), left = (w - wide) / 2, top = middle - 3 * high - 5 * gap / 2;
@@ -366,12 +644,16 @@ namespace pictures {
     const double left = 90 * u;
     double y = h * 0.745;
     c.write(left, y, 40 * u, name(s.picture), ink);
-    y = c.paragraph(left, y + 58 * u, std::min(w - 2 * left, 1500 * u), 24 * u, explained(s), ink);
+    y = c.paragraph(left, y + 58 * u, std::min(w - 2 * left, 1740 * u), 24 * u, explained(s), ink);
     auto screen = std::to_string(w) + " × " + std::to_string(h) + (s.hdr ? ", HDR10" : ", no HDR: turn it on in Steam’s Settings, Display, and open this again");
     if (s.hdr) {
       screen += s.said ? ". Games are told: up to " + std::to_string(s.said) + " nits" : ". Games aren’t told how bright the screen gets";
     }
+    if (s.rate > 0) {
+      screen += ". " + number(std::round(s.rate * 10) / 10) + " pictures a second";
+    }
+    const char *const turn = s.picture == brightest ? "      ▲ ▼  brightness" : has_speed(s.picture) ? "      ▲ ▼  speed" : s.picture == answer ? "      ▲ ▼  light" : "";
     c.write(left, h - 108 * u, 20 * u, screen, quiet);
-    c.write(left, h - 70 * u, 20 * u, "◀ ▶  picture " + std::to_string(s.picture + 1) + " of " + std::to_string(count) + (s.picture == brightest ? "      ▲ ▼  brightness" : "") + "      A  words on or off      B  leave", quiet);
+    c.write(left, h - 70 * u, 20 * u, "◀ ▶  picture " + std::to_string(s.picture + 1) + " of " + std::to_string(count) + "      L1 R1  light, sharpness, motion" + turn + "      A  words on or off      B  leave", quiet);
   }
 }  // namespace pictures

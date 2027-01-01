@@ -288,6 +288,10 @@ const Panel: FC = () => {
       {state.pictures && (
         <PanelSection title="Test pictures">
           <PanelSectionRow><OpenPictures command={state.pictures} /></PanelSectionRow>
+          <PanelSectionRow>
+            <ButtonItem layout="below" description="Blur Busters’ motion tests, on the internet. In Steam’s browser, so without HDR, and only as smooth as that browser is"
+              onClick={() => { Navigation.NavigateToExternalWeb("https://testufo.com/"); Navigation.CloseSideMenus(); }}>Open testufo.com</ButtonItem>
+          </PanelSectionRow>
         </PanelSection>
       )}
       {state.running && <UpdateSettings {...updates} />}
@@ -341,7 +345,7 @@ const OpenPictures: FC<{ command: string }> = ({ command }) => {
     catch { toaster.toast({ title: "Steam didn’t open them", body: `In Desktop Mode, add ${command} to Steam as a non-Steam game, with “pictures” as its launch option.`, duration: 12000 }); }
     setBusy(false);
   };
-  return <ButtonItem layout="below" disabled={busy} description="Black, brightness, fine lines and shades, to compare your device with the TV. Steam keeps them in your library, under Non-Steam" onClick={open}>Open test pictures</ButtonItem>;
+  return <ButtonItem layout="below" disabled={busy} description="Light, sharpness, motion and delay, to compare your device with the TV. Steam keeps them in your library, under Non-Steam" onClick={open}>Open test pictures</ButtonItem>;
 };
 
 /** What to say when it didn't work. */
