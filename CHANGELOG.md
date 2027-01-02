@@ -2,6 +2,10 @@
 
 Changes in Sunshine itself are in [Sunshine's releases](https://github.com/LizardByte/Sunshine/releases).
 
+## 1.4.0-beta.19 (2 January 2027)
+
+- **SteamOS: streaming should take less from the game,** most of all at 4K. Gamescope kept the picture that it shares with DuoShine in the PC's main memory, so on a graphics card with memory of its own, every picture left the card and came back before it was encoded. With *Let DuoLight change the screen* on, where DuoShine's own Gamescope draws Gaming Mode, it now stays on the card, for every codec. How much faster a game gets depends on the PC. What Steam records or streams by itself is as before.
+
 ## 1.4.0-beta.18 (1 January 2027)
 
 - **SteamOS: a test picture for full colour.** In *Full colour*, the word FULL stands out with 4:4:4, and the word HALVED with 4:2:0. It also tells 4:2:2. Look at it by HDMI first, as some TVs halve the colour themselves.

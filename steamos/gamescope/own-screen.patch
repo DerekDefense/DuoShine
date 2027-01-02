@@ -745,7 +745,7 @@ index 985adf8..fbbec56 100644
    'color_helpers.cpp',
    'main.cpp',
 diff --git a/src/pipewire.cpp b/src/pipewire.cpp
-index f14f958..ffb4a6a 100644
+index f14f958..79889cc 100644
 --- a/src/pipewire.cpp
 +++ b/src/pipewire.cpp
 @@ -13,9 +13,16 @@
@@ -868,7 +868,19 @@ index f14f958..ffb4a6a 100644
  		default:
  		case SPA_VIDEO_FORMAT_BGR: return DRM_FORMAT_XRGB8888;
  	}
-@@ -593,7 +634,11 @@ error:
+@@ -504,7 +545,10 @@ static void stream_handle_add_buffer(void *user_data, struct pw_buffer *pw_buffe
+ 
+ 	buffer->texture = new CVulkanTexture();
+ 	CVulkanTexture::createFlags screenshotImageFlags;
+-	screenshotImageFlags.bMappable = true;
++	// What can be mapped for the processor lies in the PC's main memory on a graphics card with memory of its own, so every picture would
++	// go there and back over PCIe. Nothing here reads a shared picture that way, so it stays on the card. NV12, which Steam's own
++	// streaming asks for, is left as it was. (DuoShine)
++	screenshotImageFlags.bMappable = !is_dmabuf || drmFormat == DRM_FORMAT_NV12;
+ 	screenshotImageFlags.bTransferDst = true;
+ 	screenshotImageFlags.bStorage = true;
+ 	if (is_dmabuf || drmFormat == DRM_FORMAT_NV12)
+@@ -593,7 +637,11 @@ error:
  
  static void stream_handle_remove_buffer(void *data, struct pw_buffer *pw_buffer)
  {
@@ -880,7 +892,7 @@ index f14f958..ffb4a6a 100644
  
  	buffer->buffer = nullptr;
  
-@@ -715,7 +760,7 @@ bool init_pipewire(void)
+@@ -715,7 +763,7 @@ bool init_pipewire(void)
  	s_nOutputHeight = g_nOutputHeight;
  	calculate_capture_size();
  
