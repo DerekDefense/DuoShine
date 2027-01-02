@@ -10,7 +10,7 @@
 #include "third-party/pyrowave/pyrowave.h"
 
 #define USE(x) static decltype(&::x) x##_;
-#define EACH(F) F(pyrowave_create_default_device) F(pyrowave_device_get_vk_device_handles) F(pyrowave_encoder_create) F(pyrowave_encoder_destroy) \
+#define EACH(F) F(pyrowave_create_default_device) F(pyrowave_device_set_queue_type) F(pyrowave_device_report_performance_stats) F(pyrowave_device_get_vk_device_handles) F(pyrowave_encoder_create) F(pyrowave_encoder_destroy) \
   F(pyrowave_encoder_encode_cpu) F(pyrowave_encoder_set_ycbcr_scaling_factor) F(pyrowave_encoder_encode_gpu_scaled) F(pyrowave_encoder_packetize) \
   F(pyrowave_decoder_create) F(pyrowave_decoder_destroy) F(pyrowave_decoder_push_packet) F(pyrowave_decoder_decode_cpu_buffer_synchronous)
 EACH(USE)
@@ -36,6 +36,7 @@ int main() {
   EACH(LOAD)
   pyrowave_device device;
   MUST(pyrowave_create_default_device_(&device));
+  pyrowave_device_set_queue_type_(device, VK_QUEUE_COMPUTE_BIT);
   VkInstance instance;
   VkPhysicalDevice gpu;
   VkDevice vk;
@@ -155,5 +156,11 @@ int main() {
   const double alone = run("no blank frame first:", false, false);
   run("blank frame first:", true, false);
   const double mended = run("blank frame first, mended:", true, true);
-  return alone > 40 && mended > 40 ? 0 : 1;
+  // What DuoShine writes to its log now and then
+  int steps = 0;
+  pyrowave_device_report_performance_stats_(device, [](void *count, const char *line) {
+    if (strstr(line, "ms per frame")) ++*static_cast<int *>(count);
+    puts(line);
+  }, &steps, true);
+  return alone > 40 && mended > 40 && steps > 0 ? 0 : 1;
 }

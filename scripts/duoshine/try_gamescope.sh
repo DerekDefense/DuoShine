@@ -71,14 +71,15 @@ is() { [[ $2 == $3 ]] && echo "ok: $1: $2" || { echo "!! $1: $2, NOT $3"; fine=;
 within() { local i; for ((i = 0; i < $1 * 5; i++)); do [[ $(size) == "$2" ]] && return; sleep 0.2; done; }
 own() { timeout "${1}" "$probe" play 127.0.0.1 game=Desktop codec=$codec speed=60 screen=1336x940 megabits=20 ownScreen=own "${@:2}"; }
 touch "$HOME/.config/duoshine/device-screen"; tv=3840x2160; within 8 $tv # the game before this has only just ended
-own 60 "${hdr[@]}" seconds=12 >/tmp/own.log 2>&1 & within 20 1336x940; sleep 3
+own 60 "${hdr[@]}" seconds=27 >/tmp/own.log 2>&1 & within 20 1336x940; sleep 3
 is "the size while playing" "$(size)" 1336x940; is "the size for games" "$(game)" 1336x940
 steam 1024 576; is "a smaller size chosen in Steam keeps the device's shape" "$(game)" 1024x720
 steam 1280 720; is "Steam's native size is the device's" "$(game)" 1336x940
 steam 3840 2160; is "a size left over from the TV is the device's" "$(game)" 1336x940
  [[ -z ${HDR:-} ]] || is "HDR for games" "$(root GAMESCOPE_DISPLAY_SUPPORTS_HDR)" 1
 [[ -z ${HDR:-} ]] || is "how bright, for games" "$(edid-decode "$(root GAMESCOPE_DISPLAY_EDID_PATH)" 2>/dev/null | sed -n 's/.*Desired content max luminance: .*(\([0-9]*\)\..*/\1/p')" "1600"
-wait %%; tail -4 /tmp/own.log; within 8 "$tv"; sleep 1; is "every screen after leaving" "$(games)" "$before"
+wait %%; tail -4 /tmp/own.log; line=$(grep -a "The stream's picture, 1336x940" /tmp/gamescope.log | tail -1); echo "${line:-!! Gamescope did not say how long the picture takes}"; [[ $line =~ \ 0\.[0-9]*[1-9][0-9]*\ ms\ each|\ [1-9][0-9.]*\ ms\ each ]] || { echo "!! no time from the graphics card"; fine=; }
+ within 8 "$tv"; sleep 1; is "every screen after leaving" "$(games)" "$before"
 [[ -z ${HDR:-} ]] || is "HDR arrives on the device" "$(grep -c 'event: hdr(true' /tmp/own.log)" 1
 [[ -z ${HDR:-} ]] || is "how bright, for the device" "$(sed -n 's/^brightest: \([0-9]*\).*/\1/p' /tmp/own.log)" 1600
 echo "== a 4K 120 Hz device on a PC with a 4K 60 Hz screen"

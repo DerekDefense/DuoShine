@@ -308,10 +308,10 @@ index 16e6536..0c44033 100644
  	/////////////////////////
 diff --git a/src/duoshine.cpp b/src/duoshine.cpp
 new file mode 100644
-index 0000000..ba8f2c7
+index 0000000..5397570
 --- /dev/null
 +++ b/src/duoshine.cpp
-@@ -0,0 +1,372 @@
+@@ -0,0 +1,443 @@
 +#include "duoshine.h"
 +
 +#include "color_helpers.h"
@@ -320,6 +320,7 @@ index 0000000..ba8f2c7
 +#include "log.hpp"
 +#include "main.hpp"
 +#include "refresh_rate.h"
++#include "rendervulkan.hpp"
 +#include "steamcompmgr.hpp"
 +#include "wlserver.hpp"
 +
@@ -683,18 +684,89 @@ index 0000000..ba8f2c7
 +		*pEncoding = bHDR ? displaycolorimetry_2020 : displaycolorimetry_709;
 +		*pEncodingEOTF = bHDR ? EOTF_PQ : EOTF_Gamma22;
 +	}
++
++	static VkQueryPool TimingPool()
++	{
++		static const VkQueryPool s_Pool = []
++		{
++			VkQueryPool pool = VK_NULL_HANDLE;
++			uint32_t uFamilies = 0;
++			g_device.vk.GetPhysicalDeviceQueueFamilyProperties( g_device.physDev(), &uFamilies, nullptr );
++			std::vector<VkQueueFamilyProperties> families( uFamilies );
++			g_device.vk.GetPhysicalDeviceQueueFamilyProperties( g_device.physDev(), &uFamilies, families.data() );
++			// With fewer bits the clock could begin anew in the middle.
++			if ( g_device.queueFamily() >= uFamilies || families[ g_device.queueFamily() ].timestampValidBits < 64 )
++				return pool;
++			const VkQueryPoolCreateInfo info = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2 };
++			if ( g_device.vk.CreateQueryPool( g_device.device(), &info, nullptr, &pool ) != VK_SUCCESS )
++				pool = VK_NULL_HANDLE;
++			return pool;
++		}();
++		return s_Pool;
++	}
++
++	void BeginTiming( VkCommandBuffer commands )
++	{
++		if ( !TimingPool() )
++			return;
++		g_device.vk.CmdResetQueryPool( commands, TimingPool(), 0, 2 );
++		g_device.vk.CmdWriteTimestamp( commands, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, TimingPool(), 0 );
++	}
++
++	void EndTiming( VkCommandBuffer commands )
++	{
++		if ( TimingPool() )
++			g_device.vk.CmdWriteTimestamp( commands, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, TimingPool(), 1 );
++	}
++
++	void AddTiming( uint32_t uWidth, uint32_t uHeight, int nLayers, uint64_t ulBegan )
++	{
++		static struct { uint64_t ulSince = 0, ulLast = 0; double flCard = 0, flMost = 0, flWait = 0; int nPictures = 0, nTimed = 0, nLayers = 0; uint32_t uWidth = 0, uHeight = 0; } s_Sum;
++
++		const uint64_t ulNow = get_time_in_nanos();
++		// The first one, the first after a pause, or another size.
++		if ( ulNow - s_Sum.ulLast > 2'000'000'000ull || s_Sum.uWidth != uWidth || s_Sum.uHeight != uHeight )
++			s_Sum = { .ulSince = ulNow, .uWidth = uWidth, .uHeight = uHeight };
++		s_Sum.ulLast = ulNow;
++		s_Sum.nPictures++;
++		s_Sum.nLayers += nLayers;
++		s_Sum.flWait += double( ulNow - ulBegan ) / 1e6;
++
++		uint64_t ulTimes[ 2 ] = {};
++		if ( TimingPool() && g_device.vk.GetQueryPoolResults( g_device.device(), TimingPool(), 0, 2, sizeof( ulTimes ), ulTimes, sizeof( uint64_t ), VK_QUERY_RESULT_64_BIT ) == VK_SUCCESS && ulTimes[ 1 ] >= ulTimes[ 0 ] )
++		{
++			static const float s_flPeriod = []
++			{
++				VkPhysicalDeviceProperties props;
++				g_device.vk.GetPhysicalDeviceProperties( g_device.physDev(), &props );
++				return props.limits.timestampPeriod;
++			}();
++			const double flCard = double( ulTimes[ 1 ] - ulTimes[ 0 ] ) * s_flPeriod / 1e6;
++			s_Sum.flCard += flCard;
++			s_Sum.flMost = std::max( s_Sum.flMost, flCard );
++			s_Sum.nTimed++;
++		}
++
++		const double flSeconds = double( ulNow - s_Sum.ulSince ) / 1e9;
++		if ( flSeconds < 20 )
++			return;
++		s_Log.infof( "The stream's picture, %ux%u, %.1f a second of %.1f layers: %.2f ms each on the graphics card, %.2f at most, and %.2f until it was done",
++			uWidth, uHeight, s_Sum.nPictures / flSeconds, double( s_Sum.nLayers ) / s_Sum.nPictures, s_Sum.nTimed ? s_Sum.flCard / s_Sum.nTimed : 0.0, s_Sum.flMost, s_Sum.flWait / s_Sum.nPictures );
++		s_Sum = { .ulSince = ulNow, .ulLast = ulNow, .uWidth = uWidth, .uHeight = uHeight };
++	}
 +}
 diff --git a/src/duoshine.h b/src/duoshine.h
 new file mode 100644
-index 0000000..27fa1ae
+index 0000000..5e27b87
 --- /dev/null
 +++ b/src/duoshine.h
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,49 @@
 +// DuoShine: a screen made for the device that is streamed to. While somebody plays on that device it takes the place of
 +// the PC's own screen, without a restart, and afterwards the PC's own comes back.
 +#pragma once
 +
 +#include "backend.h"
++#include "vulkan_include.h"
 +
 +#include <vector>
 +
@@ -726,6 +798,12 @@ index 0000000..27fa1ae
 +
 +	// What games are told about the colours.
 +	void GetColorimetry( bool bHDR10, displaycolorimetry_t *pDisplay, EOTF *pDisplayEOTF, displaycolorimetry_t *pEncoding, EOTF *pEncodingEOTF );
++
++	// How long the graphics card takes to draw the picture for a stream, for DuoShine's report. Begin and end go into the
++	// commands that draw it, and once they are done, the last one adds it up and now and then writes a line to the log.
++	void BeginTiming( VkCommandBuffer commands );
++	void EndTiming( VkCommandBuffer commands );
++	void AddTiming( uint32_t uWidth, uint32_t uHeight, int nLayers, uint64_t ulBegan );
 +
 +	// The file with the EDID of the screen in use, where games look for it. Null if there is none.
 +	const char *GetEdidPath();
@@ -901,8 +979,36 @@ index f14f958..79889cc 100644
  	struct spa_pod_builder builder = SPA_POD_BUILDER_INIT(buf, sizeof(buf));
  	std::vector<const struct spa_pod *> format_params = build_format_params(&builder);
  
+diff --git a/src/rendervulkan.cpp b/src/rendervulkan.cpp
+index 47e3d96..54069d2 100644
+--- a/src/rendervulkan.cpp
++++ b/src/rendervulkan.cpp
+@@ -33,6 +33,7 @@
+ #include "wlr_end.hpp"
+ 
+ #include "rendervulkan.hpp"
++#include "duoshine.h"
+ #include "main.hpp"
+ #include "steamcompmgr.hpp"
+ #include "log.hpp"
+@@ -4239,6 +4240,7 @@ std::optional<uint64_t> vulkan_screenshot( const struct FrameInfo_t *frameInfo,
+ 		outputTF = EOTF_Count; //Disable blending stuff.
+ 
+ 	auto cmdBuffer = g_device.commandBuffer();
++	duoshine::BeginTiming( cmdBuffer->rawBuffer() );
+ 
+ 	for (uint32_t i = 0; i < EOTF_Count; i++)
+ 		cmdBuffer->bindColorMgmtLuts(i, frameInfo->shaperLut[i], frameInfo->lut3D[i]);
+@@ -4283,6 +4285,7 @@ std::optional<uint64_t> vulkan_screenshot( const struct FrameInfo_t *frameInfo,
+ 		cmdBuffer->dispatch(div_roundup(pYUVOutTexture->width(), dispatchSize), div_roundup(pYUVOutTexture->height(), dispatchSize));
+ 	}
+ 
++	duoshine::EndTiming( cmdBuffer->rawBuffer() );
+ 	uint64_t sequence = g_device.submit(std::move(cmdBuffer));
+ 	return sequence;
+ }
 diff --git a/src/steamcompmgr.cpp b/src/steamcompmgr.cpp
-index 0a5d746..b9ac62e 100644
+index 0a5d746..c47d79b 100644
 --- a/src/steamcompmgr.cpp
 +++ b/src/steamcompmgr.cpp
 @@ -89,6 +89,7 @@
@@ -962,7 +1068,23 @@ index 0a5d746..b9ac62e 100644
  	}
  
  	const uint64_t ulFocusAppId = s_pPipewireBuffer->gamescope_info.focus_appid;
-@@ -8152,6 +8168,7 @@ handle_property_notify(xwayland_ctx_t *ctx, XPropertyEvent *ev)
+@@ -3316,6 +3332,7 @@ static void paint_pipewire()
+ 	gamescope::Rc<CVulkanTexture> pYUVTexture = s_pPipewireBuffer->texture->isYcbcr() ? s_pPipewireBuffer->texture : nullptr;
+ 
+ 
++	const uint64_t ulDrawBegan = get_time_in_nanos();
+ 	std::optional<uint64_t> oPipewireSequence = vulkan_screenshot( &frameInfo, pRGBTexture, pYUVTexture );
+ 	// If we ever want the fat compositing path, use this.
+ 	//std::optional<uint64_t> oPipewireSequence = vulkan_composite( &frameInfo, s_pPipewireBuffer->texture, false, pRGBTexture, false );
+@@ -3328,6 +3345,7 @@ static void paint_pipewire()
+ 	if ( oPipewireSequence )
+ 	{
+ 		vulkan_wait( *oPipewireSequence, true );
++		duoshine::AddTiming( uWidth, uHeight, frameInfo.layers.count(), ulDrawBegan );
+ 
+ 		push_pipewire_buffer( s_pPipewireBuffer );
+ 		s_pPipewireBuffer = nullptr;
+@@ -8152,6 +8170,7 @@ handle_property_notify(xwayland_ctx_t *ctx, XPropertyEvent *ev)
  				width = std::min<int>(width, currentOutputWidth);
  				height = std::min<int>(height, currentOutputHeight);
  			}
@@ -970,7 +1092,7 @@ index 0a5d746..b9ac62e 100644
  
  			gamescope_xwayland_server_t *server = wlserver_get_xwayland_server( server_idx );
  			if ( server )
-@@ -8691,6 +8708,7 @@ steamcompmgr_exit(void)
+@@ -8691,6 +8710,7 @@ steamcompmgr_exit(void)
  	for ( auto &lut : g_ColorMgmtLutsOverride ) lut.shutdown();
  	for ( auto &lut : g_ScreenshotColorMgmtLuts ) lut.shutdown();
  	for ( auto &lut : g_ScreenshotColorMgmtLutsHDR ) lut.shutdown();
@@ -978,7 +1100,7 @@ index 0a5d746..b9ac62e 100644
  
  	if ( statsThreadRun == true )
  	{
-@@ -10524,8 +10542,12 @@ void update_edid_prop()
+@@ -10524,8 +10544,12 @@ void update_edid_prop()
  	if (!filename)
  		return;
  

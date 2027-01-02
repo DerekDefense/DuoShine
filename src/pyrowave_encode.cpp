@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <format>
@@ -13,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 
 // platform includes
@@ -51,6 +53,7 @@ namespace pyrowave {
 #define DUOSHINE_PYROWAVE(x) \
   x(pyrowave_create_default_device) \
     x(pyrowave_device_set_queue_type) \
+    x(pyrowave_device_report_performance_stats) \
     x(pyrowave_device_destroy) \
       x(pyrowave_encoder_create) \
         x(pyrowave_encoder_destroy) \
@@ -198,6 +201,7 @@ namespace pyrowave {
       }
 
       bool encode(std::vector<uint8_t> &frame) override {
+        const auto began = std::chrono::steady_clock::now();
         pyrowave_rate_control rate {limit};
         auto result = image ? encode_shared(rate) : encode_planes(rate);
         if (result != PYROWAVE_SUCCESS) {
@@ -207,6 +211,7 @@ namespace pyrowave {
         // The library packs without looking how much room it has, so the size has to be known before.
         ++frames;
         auto size = finished_size();
+        add_time(began);
         if (!size) {
           frame.clear();
           // The first ones, and then now and then, so that the log says how often it happens.
@@ -236,6 +241,37 @@ namespace pyrowave {
       }
 
     private:
+      /// Adds up how long a frame takes, and writes it to the log now and then, with the graphics card's own time for each step.
+      void add_time(std::chrono::steady_clock::time_point began) {
+        using milliseconds = std::chrono::duration<double, std::milli>;
+        const auto now = std::chrono::steady_clock::now();
+        if (now - timed_last > 2s) {
+          // The first one, or the first after a pause. What was measured before doesn't belong to these.
+          timed_since = now;
+          timed = 0;
+          time_taken = {};
+          library().pyrowave_device_report_performance_stats(gpu->device, [](void *, const char *) {}, nullptr, true);
+        }
+        timed_last = now;
+        time_taken += now - began;
+        ++timed;
+        if (now - timed_since < 20s) {
+          return;
+        }
+        std::string steps;
+        library().pyrowave_device_report_performance_stats(gpu->device, [](void *to, const char *line) {
+          // It also tells about the memory.
+          if (std::string_view {line}.ends_with("ms per frame")) {
+            auto &all = *static_cast<std::string *>(to);
+            all += (all.empty() ? "" : ", ") + std::string {line, std::strlen(line) - " per frame"sv.size()};
+          }
+        }, &steps, true);
+        BOOST_LOG(info) << "PyroWave: "sv << std::format("{}x{}, {:.1f} frames a second, {:.2f} ms each until done. On the graphics card: {}", width, height, timed / std::chrono::duration<double>(now - timed_since).count(), milliseconds(time_taken).count() / timed, steps.empty() ? "unknown" : steps);
+        timed_since = now;
+        timed = 0;
+        time_taken = {};
+      }
+
       /// Whether a block says of itself what the list says of it, and is as long as what it holds. A client that reads on from a wrong
       /// length finds nonsense, and one that trusts it reads past the end.
       static bool is_whole(const uint32_t *block, uint32_t words, uint32_t index) {
@@ -497,6 +533,10 @@ namespace pyrowave {
       int unusable = 0;  ///< frames in a row that couldn't be used
       int left_out = 0;  ///< and all of them
       uint64_t frames = 0;
+      std::chrono::steady_clock::time_point timed_since {};
+      std::chrono::steady_clock::time_point timed_last {};
+      std::chrono::steady_clock::duration time_taken {};
+      int timed = 0;
       std::string what_is_wrong;  ///< with the last one that was left out
       bool told_large = false;
       bool deep;
